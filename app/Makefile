@@ -30,8 +30,10 @@ install dev:
 	$(PY) -m pip install -e ".[all]"
 
 lock:
-	$(PY) -m pip freeze | sort > requirements.lock.txt
-	@echo "已更新 requirements.lock.txt（注意：需手工剔除 cloudtest 闭包，见文件头说明）"
+	@echo "重新导出依赖锁文件（已剔除 cloudtest 闭包与无来源的孤儿包）"
+	$(PY) -m pip freeze | grep -v -i -E '^(paramiko|bcrypt|pynacl|cffi|cryptography|pycparser|iniconfig)==' | \
+	  grep -v -i -E '^(pyyaml|jinja2|markupsafe|pygments)==' | sort > requirements.lock.txt
+	@echo "已更新 requirements.lock.txt"
 
 test:
 	$(PY) -m pytest

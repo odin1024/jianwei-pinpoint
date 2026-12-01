@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
@@ -34,7 +33,7 @@ class Rule:
     reference: str = ""
     notes: str = ""
     # 供 logscan 使用的可执行判定
-    matcher: Optional[str] = field(default=None, compare=False)
+    matcher: str | None = field(default=None, compare=False)
 
     def to_dict(self) -> dict:
         return {
@@ -204,7 +203,7 @@ def rules_by_dimension(dimension: str) -> list[Rule]:
     return [r for r in RULES if r.dimension == dimension]
 
 
-def get_rule(rule_id: str) -> Optional[Rule]:
+def get_rule(rule_id: str) -> Rule | None:
     for r in RULES:
         if r.id == rule_id:
             return r

@@ -12,6 +12,7 @@
                      端口画像兜底；辅以 MAC OUI 厂商
   L4 PHP 暴露面       有无 PHP → SAPI → 版本 → 对比修复基线
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -23,32 +24,104 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Optional
 from urllib.parse import urljoin
 
 import httpx
 
-from .httpclient import make_client
+from .httpclient import make_client, read_bounded
 from .identification import Classification, assess_liveness, classify
 from .oui import vendor_for_ip
 from .signatures import BRAND_KEYWORDS
-from .versions import Status, Verdict
+from .versions import Status, Verdict, parse_version
 from .versions import classify as classify_version
+
+#: 抓取响应体时的读取上限（字节）。
+#: 被扫目标可能已被攻陷，对任何请求都返回超大 body；不限上限就等于
+#: 让目标反向打垮扫描器内存。
+MAX_FETCH_BODY = 4 * 1024 * 1024
 
 # --------------------------------------------------------------------------
 # 端口表
 # --------------------------------------------------------------------------
 DEVICE_PORTS = (
-    2000, 2001, 2082, 2083, 2086, 2087, 2095, 2096, 4243, 5000, 7070, 7443,
-    8009, 8181, 8282, 8383, 8484, 8880, 8899, 9000, 9090, 9443, 10000, 10001,
-    10443, 10250, 11211, 15672,
+    2000,
+    2001,
+    2082,
+    2083,
+    2086,
+    2087,
+    2095,
+    2096,
+    4243,
+    5000,
+    7070,
+    7443,
+    8009,
+    8181,
+    8282,
+    8383,
+    8484,
+    8880,
+    8899,
+    9000,
+    9090,
+    9443,
+    10000,
+    10001,
+    10443,
+    10250,
+    11211,
+    15672,
 )
 
 TOP_PORTS = (
-    21, 22, 23, 25, 53, 80, 110, 111, 139, 143, 161, 389, 443, 445, 465, 514,
-    587, 636, 993, 995, 1433, 1521, 2049, 2375, 3000, 3128, 3306, 3389, 4848,
-    5432, 5672, 5900, 5985, 5986, 6379, 8000, 8008, 8080, 8081, 8088, 8443,
-    8888, 9200, 9300, 27017, 28017, 50000,
+    21,
+    22,
+    23,
+    25,
+    53,
+    80,
+    110,
+    111,
+    139,
+    143,
+    161,
+    389,
+    443,
+    445,
+    465,
+    514,
+    587,
+    636,
+    993,
+    995,
+    1433,
+    1521,
+    2049,
+    2375,
+    3000,
+    3128,
+    3306,
+    3389,
+    4848,
+    5432,
+    5672,
+    5900,
+    5985,
+    5986,
+    6379,
+    8000,
+    8008,
+    8080,
+    8081,
+    8088,
+    8443,
+    8888,
+    9200,
+    9300,
+    27017,
+    28017,
+    50000,
 )
 
 #: 常见"自定义 Web 端口"补充表。
@@ -59,27 +132,99 @@ TOP_PORTS = (
 #:   · 9000–9100 段另含常见面板口
 #: 更彻底的全端口扫描属于可选项，不放进默认路径（254 台会从 12 分钟涨到数小时）。
 EXTRA_WEB_PORTS = (
-    tuple(range(8000, 8101, 10)) + tuple(range(8100, 9101, 25)) +
+    tuple(range(8000, 8101, 10))
+    + tuple(range(8100, 9101, 25))
+    +
     # 8081/8082/8088 是极常见的第二 Web 端口（Tomcat、备用站点、反代），必须覆盖
-    (8081, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8888, 8899, 9000, 9001, 9090, 9091, 9200, 9201, 9443,
-     9800, 9900, 10000, 10080, 10443, 10800, 11000, 12000, 18080, 20000)
+    (
+        8081,
+        8082,
+        8083,
+        8084,
+        8085,
+        8086,
+        8087,
+        8088,
+        8888,
+        8899,
+        9000,
+        9001,
+        9090,
+        9091,
+        9200,
+        9201,
+        9443,
+        9800,
+        9900,
+        10000,
+        10080,
+        10443,
+        10800,
+        11000,
+        12000,
+        18080,
+        20000,
+    )
 )
 
 FULL_PORT_SET = tuple(sorted(set(TOP_PORTS) | set(DEVICE_PORTS) | set(EXTRA_WEB_PORTS)))
 
 FAST_PORT_SET = (
-    21, 22, 23, 25, 80, 110, 143, 161, 445, 3306, 3389, 5432, 6379, 8080,
-    8443, 8888, 9090, 2000, 8000, 10000, 8081, 8088, 9000, 3000, 4243, 443,
+    21,
+    22,
+    23,
+    25,
+    80,
+    110,
+    143,
+    161,
+    445,
+    3306,
+    3389,
+    5432,
+    6379,
+    8080,
+    8443,
+    8888,
+    9090,
+    2000,
+    8000,
+    10000,
+    8081,
+    8088,
+    9000,
+    3000,
+    4243,
+    443,
 )
 
-WEB_HTTP_PORTS = (80, 81, 88, 800, 8008, 8080, 8081, 8088, 8888, 9000, 9090, 3000, 5000, 7001, 7070, 7443, 8181, 8880, 10000)
+WEB_HTTP_PORTS = (
+    80,
+    81,
+    88,
+    800,
+    8008,
+    8080,
+    8081,
+    8088,
+    8888,
+    9000,
+    9090,
+    3000,
+    5000,
+    7001,
+    7070,
+    7443,
+    8181,
+    8880,
+    10000,
+)
 WEB_HTTPS_PORTS = (443, 8443, 9443, 10443, 2083, 2087, 2001, 2096)
 AMBIGUOUS_WEB_PORTS = (2000, 2082, 2086, 4243, 10001)
 WEB_PORTS = tuple(sorted(set(WEB_HTTP_PORTS) | set(WEB_HTTPS_PORTS) | set(AMBIGUOUS_WEB_PORTS)))
 
 #: 路径回退阶梯 —— 覆盖实测到的华为交换机 /simple/view/login.html、iBMC /login.html
-PATH_LADDER = ("/", "/login", "/login.html", "/simple/view/login.html", "/webui/",
-               "/index.asp", "/admin/")
+PATH_LADDER = ("/", "/login", "/login.html", "/simple/view/login.html", "/webui/", "/index.asp", "/admin/")
 
 #: User-Agent 阶梯
 UA_LADDER = (
@@ -101,34 +246,34 @@ class Service:
 
     port: int
     proto: str = "unknown"
-    banner: Optional[str] = None
-    http_status: Optional[int] = None
-    http_title: Optional[str] = None
-    server: Optional[str] = None
-    x_powered_by: Optional[str] = None
-    location: Optional[str] = None
-    cookie: Optional[str] = None
-    www_auth: Optional[str] = None
-    matched_path: Optional[str] = None
-    body_sample: Optional[str] = None
-    tls_subject: Optional[str] = None
-    tls_issuer: Optional[str] = None
+    banner: str | None = None
+    http_status: int | None = None
+    http_title: str | None = None
+    server: str | None = None
+    x_powered_by: str | None = None
+    location: str | None = None
+    cookie: str | None = None
+    www_auth: str | None = None
+    matched_path: str | None = None
+    body_sample: str | None = None
+    tls_subject: str | None = None
+    tls_issuer: str | None = None
     tls_san: list[str] = field(default_factory=list)
     tls_expired: bool = False
     tls_self_signed: bool = False
-    alpn: Optional[str] = None
-    favicon_sha256: Optional[str] = None
+    alpn: str | None = None
+    favicon_sha256: str | None = None
     #: Shodan / Fofa 口径的 favicon 指纹（mmh3(base64(favicon))），可拿去外部库比对
-    favicon_mmh3: Optional[int] = None
+    favicon_mmh3: int | None = None
     #: 页面元数据（meta generator / application-name / og:site_name / h1）
-    page_meta: Optional[str] = None
+    page_meta: str | None = None
     #: 从正文/静态资源/404 页扫出来的品牌词（厂商名）
     brand_hints: list[str] = field(default_factory=list)
     #: 从 JS/CSS 里提取的产品线词（JS 渲染设备的主要线索）
     js_hints: str = ""
     #: 静态资源（js/css）与 404 页的 sha256，用于跨主机同款聚类
     asset_hashes: list[str] = field(default_factory=list)
-    php_hint: Optional[str] = None
+    php_hint: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -147,21 +292,21 @@ class DeviceProfile:
     services: list[Service] = field(default_factory=list)
     device_type: str = "unknown"
     device_label: str = "未识别设备"
-    vendor: Optional[str] = None
-    product: Optional[str] = None
+    vendor: str | None = None
+    product: str | None = None
     #: 结论依据：title / cert / path / server / banner / favicon / port
     vendor_source: str = ""
     product_source: str = ""
-    os_hint: Optional[str] = None
-    mac: Optional[str] = None
-    mac_vendor: Optional[str] = None
+    os_hint: str | None = None
+    mac: str | None = None
+    mac_vendor: str | None = None
     tech_stack: list[str] = field(default_factory=list)
     php_present: bool = False
-    php_version: Optional[str] = None
+    php_version: str | None = None
     #: 全部检出的 PHP 实例 [{port, version, sapi}]
     php_instances: list[dict] = field(default_factory=list)
-    sapi: Optional[str] = None
-    verdict: Optional[Verdict] = None
+    sapi: str | None = None
+    verdict: Verdict | None = None
     confidence: float = 0.0
     exposure: str = "unknown"
     evidence: list[str] = field(default_factory=list)
@@ -195,8 +340,9 @@ def tcp_probe(host: str, port: int, timeout: float = 1.2) -> bool:
         return False
 
 
-def scan_ports(host: str, ports: Iterable[int] = FULL_PORT_SET, *, timeout: float = 1.2,
-               workers: int = 96) -> list[int]:
+def scan_ports(
+    host: str, ports: Iterable[int] = FULL_PORT_SET, *, timeout: float = 1.2, workers: int = 96
+) -> list[int]:
     ports = list(ports)
     found: list[int] = []
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -221,20 +367,37 @@ _PHP_VER_RE = re.compile(r"PHP/(\d+\.\d+\.\d+)")
 
 #: 这些标题不含任何产品信息，不能当作身份标签
 _GENERIC_TITLES = {
-    "", "登录", "登陆", "用户登录", "login", "sign in", "signin", "log in",
-    "首页", "主页", "home", "index", "default", "document", "untitled",
-    "error", "404", "403", "welcome", "系统登录",
+    "",
+    "登录",
+    "登陆",
+    "用户登录",
+    "login",
+    "sign in",
+    "signin",
+    "log in",
+    "首页",
+    "主页",
+    "home",
+    "index",
+    "default",
+    "document",
+    "untitled",
+    "error",
+    "404",
+    "403",
+    "welcome",
+    "系统登录",
 }
 #: 能当"产品名"用的元数据键（按优先级）
 _META_KEYS = ("application-name", "og:site_name", "apple-mobile-web-app-title", "generator")
 
 
-def _clean(s: str, limit: int = 160) -> Optional[str]:
+def _clean(s: str, limit: int = 160) -> str | None:
     t = re.sub(r"\s+", " ", (s or "")).strip()
     return t[:limit] if t else None
 
 
-def _extract_meta(body: str) -> Optional[str]:
+def _extract_meta(body: str) -> str | None:
     """从 <meta> 里取产品/应用名。
 
     SPA 设备（捷普 226/235 这类）的 <title> 常是空的，由 JS 运行时填充；
@@ -253,7 +416,7 @@ def _extract_meta(body: str) -> Optional[str]:
     return None
 
 
-def _extract_labels(body: str) -> tuple[Optional[str], Optional[str]]:
+def _extract_labels(body: str) -> tuple[str | None, str | None]:
     """返回 (身份标签, 元数据标签)。
 
     优先级：有信息量的 <title> > meta 应用名/generator > <h1>。
@@ -271,7 +434,7 @@ def _extract_labels(body: str) -> tuple[Optional[str], Optional[str]]:
     if meta:
         return meta, meta
     if title:
-        return title, None      # 只剩通用标题时保留，便于人工判断
+        return title, None  # 只剩通用标题时保留，便于人工判断
     m = _H1_RE.search(body or "")
     if m:
         h1 = _clean(re.sub(r"<[^>]+>", " ", m.group(1)), 80)
@@ -280,7 +443,7 @@ def _extract_labels(body: str) -> tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-def _extract_title(body: str) -> Optional[str]:
+def _extract_title(body: str) -> str | None:
     """兼容旧调用：只要标签。"""
     return _extract_labels(body)[0]
 
@@ -299,7 +462,7 @@ def _mmh3_32(data: bytes, seed: int = 0) -> int:
     h = seed & 0xFFFFFFFF
     rounded = length & ~0x3
     for i in range(0, rounded, 4):
-        k = int.from_bytes(data[i:i + 4], "little")
+        k = int.from_bytes(data[i : i + 4], "little")
         k = (k * c1) & 0xFFFFFFFF
         k = ((k << 15) | (k >> 17)) & 0xFFFFFFFF
         k = (k * c2) & 0xFFFFFFFF
@@ -332,7 +495,7 @@ def favicon_fingerprints(data: bytes) -> tuple[str, int]:
     import base64
 
     sha = hashlib.sha256(data).hexdigest()
-    b64 = base64.encodebytes(data)      # 注意：Shodan 用的是带换行的标准 base64
+    b64 = base64.encodebytes(data)  # 注意：Shodan 用的是带换行的标准 base64
     return sha, _mmh3_32(b64)
 
 
@@ -424,10 +587,14 @@ def _probe_brand_sources(base: str, html: str, timeout: float) -> tuple[set[str]
                 ctype = (r.headers.get("Content-Type") or "").lower()
                 # application/javascript 不含 "text"，但它正是最关键的资源类型
                 if not ctype or any(k in ctype for k in ("text", "javascript", "json", "xml")):
-                    text = r.text[:1_500_000]
+                    # 先按上限截断再解码：resp.text 会把**整个** body 解码成 str，
+                    # 目标返回超大 body 时会把扫描器内存撑爆。
+                    data, _ = read_bounded(r, MAX_FETCH_BODY)
+                    text = data.decode(r.encoding or "utf-8", errors="replace")[:1_500_000]
                     hints |= _brand_hints(text[:400000])
                     try:
                         from .jsfingerprint import extract_product_lines
+
                         _lines.update(extract_product_lines(text))
                     except Exception:
                         pass
@@ -440,7 +607,8 @@ def _probe_brand_sources(base: str, html: str, timeout: float) -> tuple[set[str]
                     r = c.get(bad, headers={"User-Agent": UA_LADDER[0]})
                     if r.status_code < 500 and r.content:
                         hashes.append(hashlib.sha256(r.content).hexdigest())
-                        hints |= _brand_hints(r.text[:200000])
+                        data, _ = read_bounded(r, MAX_FETCH_BODY)
+                        hints |= _brand_hints(data.decode(r.encoding or "utf-8", errors="replace")[:200000])
                 except Exception:
                     pass
     except Exception:
@@ -450,13 +618,12 @@ def _probe_brand_sources(base: str, html: str, timeout: float) -> tuple[set[str]
 
 def _tls_info(host: str, port: int, timeout: float = 8.0) -> dict:
     """TLS 取证：证书主体/签发者/SAN/是否自签/是否过期/协商到的 ALPN 协议。"""
-    out = {"subject": None, "issuer": None, "san": [], "expired": False,
-           "self_signed": False, "alpn": None}
+    out = {"subject": None, "issuer": None, "san": [], "expired": False, "self_signed": False, "alpn": None}
     der = None
     try:
         ctx = ssl._create_unverified_context()
         try:
-            ctx.set_alpn_protocols(["h2", "http/1.1"])   # 看对端支持 HTTP/2 与否
+            ctx.set_alpn_protocols(["h2", "http/1.1"])  # 看对端支持 HTTP/2 与否
         except NotImplementedError:
             pass
         with socket.create_connection((host, port), timeout=timeout) as raw:
@@ -490,14 +657,13 @@ def _tls_info(host: str, port: int, timeout: float = 8.0) -> dict:
     return out
 
 
-
 _JS_REDIRECT_RE = re.compile(
     r"""(?:location\.href|location\.replace\s*\()\s*=?\s*["']([^"']+)["']""",
     re.IGNORECASE,
 )
 
 
-def _js_redirect(body: str) -> Optional[str]:
+def _js_redirect(body: str) -> str | None:
     """提取页面里的 JS 跳转目标。
 
     嵌入式设备（打印机/摄像头/NAS）常用 `<script>location.href='./home/index.html'</script>`
@@ -521,7 +687,6 @@ def _apply_tls(svc: Service, info: dict) -> None:
     svc.alpn = info.get("alpn")
 
 
-
 def _url_host(host: str) -> str:
     """URL 里的主机部分：IPv6 字面量必须加方括号（http://[::1]:8080/）。"""
     h = (host or "").strip()
@@ -530,15 +695,22 @@ def _url_host(host: str) -> str:
     return h
 
 
-def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.0,
-               quick: bool = False, favicon: bool = False) -> Optional[Service]:
+def probe_http(
+    host: str,
+    port: int,
+    *,
+    https: bool = False,
+    timeout: float = 8.0,
+    quick: bool = False,
+    favicon: bool = False,
+) -> Service | None:
     """HTTP/HTTPS 指纹采集。"""
     svc = Service(port=port, proto="https" if https else "http")
     scheme = "https" if https else "http"
     base = f"{scheme}://{_url_host(host)}:{port}"
     paths = ("/",) if quick else PATH_LADDER
     deadline = time.monotonic() + max(timeout * 2.0, 10.0)
-    best: Optional[httpx.Response] = None
+    best: httpx.Response | None = None
     best_path = "/"
     best_title = False
 
@@ -555,7 +727,12 @@ def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.
                         return svc
                     continue
                 ctype = resp.headers.get("Content-Type", "")
-                body_text = resp.text[:20000] if ("text" in ctype or not ctype) else ""
+                data, _ = read_bounded(resp, MAX_FETCH_BODY)
+                body_text = (
+                    data.decode(resp.encoding or "utf-8", errors="replace")[:20000]
+                    if ("text" in ctype or not ctype)
+                    else ""
+                )
                 has_title = bool(_TITLE_RE.search(body_text))
                 if best is None or (resp.status_code in _OK_STATUS and best.status_code not in _OK_STATUS):
                     best, best_path = resp, path
@@ -585,7 +762,12 @@ def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.
     svc.www_auth = best.headers.get("WWW-Authenticate")
     svc.matched_path = best_path
     ctype = best.headers.get("Content-Type", "")
-    body = best.text[:60000] if ("text" in ctype or not ctype) else ""
+    data, _ = read_bounded(best, MAX_FETCH_BODY)
+    body = (
+        data.decode(best.encoding or "utf-8", errors="replace")[:60000]
+        if ("text" in ctype or not ctype)
+        else ""
+    )
 
     # 首页没有信息量时，跟随一次跳转（大量设备 / -> /login 才有真正的登录页标题）
     if not _extract_labels(body)[0] and best.status_code in (301, 302, 303, 307, 308):
@@ -596,7 +778,8 @@ def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.
                     rr = rc.get(httpx.URL(base).join(loc), headers={"User-Agent": UA_LADDER[0]})
                 rct = rr.headers.get("Content-Type", "")
                 if ("text" in rct or not rct) and rr.status_code < 400:
-                    body = rr.text[:60000]
+                    data, _ = read_bounded(rr, MAX_FETCH_BODY)
+                    body = data.decode(rr.encoding or "utf-8", errors="replace")[:60000]
                     svc.location = loc
                     svc.http_status = rr.status_code
                     svc.server = svc.server or rr.headers.get("Server")
@@ -612,8 +795,7 @@ def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.
         if js_target:
             try:
                 with make_client(timeout=timeout, follow_redirects=True) as jc:
-                    jr = jc.get(httpx.URL(base + "/").join(js_target),
-                                headers={"User-Agent": UA_LADDER[0]})
+                    jr = jc.get(httpx.URL(base + "/").join(js_target), headers={"User-Agent": UA_LADDER[0]})
                 jct = jr.headers.get("Content-Type", "")
                 if jr.status_code < 400 and ("text" in jct or not jct):
                     body = jr.text[:60000]
@@ -636,13 +818,15 @@ def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.
         # JS 里的品牌词一律不采信（i18n 常含"厂商下拉列表"，实测出现过别家品牌），
         # 只保留页面 HTML 自身的品牌证据；JS 仅用于产品线组合（见上方 js_hints）。
         if _js_brand and not svc.brand_hints:
-            pass    # 明确不使用 JS 品牌
+            pass  # 明确不使用 JS 品牌
         svc.asset_hashes = hashes
     if body:
         low = body.lower()
-        svc.body_sample = " ".join(
-            low.split()
-        )[:600] if any(k in low for k in ("php", "powered by", "login", "dashboard", "username")) else None
+        svc.body_sample = (
+            " ".join(low.split())[:600]
+            if any(k in low for k in ("php", "powered by", "login", "dashboard", "username"))
+            else None
+        )
 
     # PHP 线索
     if svc.x_powered_by and "php" in svc.x_powered_by.lower():
@@ -668,7 +852,7 @@ def probe_http(host: str, port: int, *, https: bool = False, timeout: float = 8.
     return svc
 
 
-def probe_ssh(host: str, port: int = 22, timeout: float = 6.0) -> Optional[Service]:
+def probe_ssh(host: str, port: int = 22, timeout: float = 6.0) -> Service | None:
     svc = Service(port=port, proto="ssh")
     try:
         with socket.create_connection((host, port), timeout=timeout) as s:
@@ -681,14 +865,14 @@ def probe_ssh(host: str, port: int = 22, timeout: float = 6.0) -> Optional[Servi
         return svc
 
 
-def probe_banner(host: str, port: int, timeout: float = 5.0) -> Optional[Service]:
+def probe_banner(host: str, port: int, timeout: float = 5.0) -> Service | None:
     svc = Service(port=port)
     try:
         with socket.create_connection((host, port), timeout=timeout) as s:
             s.settimeout(timeout)
             try:
                 data = s.recv(512)
-            except (socket.timeout, TimeoutError):
+            except TimeoutError:
                 data = b""
             svc.banner = data.decode("utf-8", errors="replace").strip()[:200]
             svc.proto = _guess_proto(svc.banner, port)
@@ -727,8 +911,12 @@ def _guess_proto(banner: str, port: int) -> str:
 
 #: PHP 判定状态的严重度排序（越小越严重）
 _STATUS_RANK = {
-    "vulnerable": 0, "eol_unpatchable": 1, "eol_backport_available": 2,
-    "unknown": 3, "dev_branch": 4, "patched": 5,
+    "vulnerable": 0,
+    "eol_unpatchable": 1,
+    "eol_backport_available": 2,
+    "unknown": 3,
+    "dev_branch": 4,
+    "patched": 5,
 }
 
 
@@ -737,20 +925,23 @@ def pick_worst_php(instances: list[dict]) -> dict:
 
     一台主机可能同时跑多个 PHP（不同站点/容器/pool），只报"第一个检出的"
     会把更老的漏洞版本掩盖掉（实测过：8.2.34 被 8.4.26 盖住）。
+
+    版本排序必须复用 ``versions.parse_version``：自己 split(".") 再 int()
+    解析不了发行版后缀（"8.2.34-1ubuntu1" 的第三段是 "34-1ubuntu1"），
+    会抛 ValueError 落到 (999,)，与真正的 "999" 不可区分，同 rank 内排序错位。
     """
+
     def _key(i: dict) -> tuple:
         v = classify_version(i.get("version")) if i.get("version") else None
         rank = _STATUS_RANK.get(v.status if v else "unknown", 3)
-        try:
-            nums = tuple(int(x) for x in (i.get("version") or "999").split(".")[:3])
-        except ValueError:
-            nums = (999,)
+        parsed = parse_version(i.get("version"))
+        nums = parsed[:3] if parsed else (999, 999, 999)
         return (rank, nums)
 
     return min(instances, key=_key)
 
 
-def _detect_sapi(server: Optional[str], powered_by: Optional[str], port: int) -> Optional[str]:
+def _detect_sapi(server: str | None, powered_by: str | None, port: int) -> str | None:
     blob = f"{server or ''} {powered_by or ''}".lower()
     if "litespeed" in blob or "openlitespeed" in blob:
         return "litespeed"
@@ -772,7 +963,7 @@ def discover(
     timeout: float = 1.2,
     http_timeout: float = 8.0,
     deep: bool = True,
-    arp: Optional[dict[str, str]] = None,
+    arp: dict[str, str] | None = None,
 ) -> DeviceProfile:
     """对一台设备做完整画像。"""
     prof = DeviceProfile(host=host, scanned_at=datetime.now().isoformat(timespec="seconds"))
@@ -780,8 +971,7 @@ def discover(
         prof.errors.append("主机名含端口，请拆分后重试")
         return prof
 
-    port_list = list(ports) if ports is not None else (
-        list(FULL_PORT_SET) if deep else list(FAST_PORT_SET))
+    port_list = list(ports) if ports is not None else (list(FULL_PORT_SET) if deep else list(FAST_PORT_SET))
     open_ports = scan_ports(host, port_list, timeout=(timeout if deep else min(timeout, 0.8)))
     prof.open_ports = open_ports
 
@@ -797,13 +987,12 @@ def discover(
     # ---- 服务识别（各端口并行）----
     services: list[Service] = []
 
-    def _probe_port(p: int) -> Optional[Service]:
+    def _probe_port(p: int) -> Service | None:
         fast = not deep
         if p == 22:
             return probe_ssh(host, p, timeout=http_timeout)
         if p in WEB_HTTPS_PORTS:
-            svc = probe_http(host, p, https=True, timeout=http_timeout, quick=fast,
-                             favicon=deep)
+            svc = probe_http(host, p, https=True, timeout=http_timeout, quick=fast, favicon=deep)
             if svc is None:
                 return None
             if fast:
@@ -905,8 +1094,9 @@ def discover(
             m = _PHP_VER_RE.search(s.x_powered_by or "") or _PHP_VER_RE.search(s.server or "")
             if m:
                 v = m.group(1)
-            instances.append({"port": s.port, "version": v,
-                              "sapi": _detect_sapi(s.server, s.x_powered_by, s.port)})
+            instances.append(
+                {"port": s.port, "version": v, "sapi": _detect_sapi(s.server, s.x_powered_by, s.port)}
+            )
         prof.php_instances = [i for i in instances if i["version"]] or instances
 
         # 取"最差"：先按判定严重度（vulnerable > EOL > unknown > patched），再按版本低
@@ -917,18 +1107,19 @@ def discover(
         prof.sapi = sapi
         if len(prof.php_instances) > 1:
             detail = "、".join(
-                f":{i['port']}={i['version'] or '版本未知'}" for i in
-                sorted(prof.php_instances, key=lambda x: x["port"])
+                f":{i['port']}={i['version'] or '版本未知'}"
+                for i in sorted(prof.php_instances, key=lambda x: x["port"])
             )
             prof.evidence.append(f"共检出 {len(prof.php_instances)} 个 PHP 实例（{detail}），按最差版本判定")
         prof.verdict = classify_version(ver) if ver else None
         if prof.verdict and prof.verdict.status == Status.VULNERABLE:
             prof.exposure = "exposed"
             prof.evidence.append(
-                f"检测到 PHP {ver}（{sapi or 'SAPI 未知'}），低于修复基线 {prof.verdict.fixed_release}")
+                f"检测到 PHP {ver}（{sapi or 'SAPI 未知'}），低于修复基线 {prof.verdict.fixed_release}"
+            )
             prof.remediation = [
                 f"立即升级到 PHP {prof.verdict.fixed_release}（或更高），升级后重启全部 PHP worker",
-                "无法升级时：memory_limit=-1（php_admin_value 级别）+ post_max_size 收紧至 8M/32M",
+                "无法升级时：memory_limit 收紧为有限值（建议 128M，按业务测算）+ post_max_size 收紧至 8M/32M",
                 "设置 session.upload_progress.enabled=0（写在 php.ini / FPM pool），并重启 worker",
                 "PHP 8.5 另需设置 fatal_error_backtraces=0 并重启 worker",
             ]
@@ -946,7 +1137,8 @@ def discover(
     else:
         prof.exposure = "not_php"
         prof.evidence.append(
-            "未检测到 PHP 痕迹（X-Powered-By / PHPSESSID / 版本串均无），该设备与 php2shell 无关")
+            "未检测到 PHP 痕迹（X-Powered-By / PHPSESSID / 版本串均无），该设备与 php2shell 无关"
+        )
         prof.remediation = ["该资产不在 php2shell 影响范围内，无需处置；保留在台账中作为基线"]
 
     return prof

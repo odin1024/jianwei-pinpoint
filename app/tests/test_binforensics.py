@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import struct
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -24,7 +24,7 @@ def test_pe_timestamp_on_real_binary():
 
 def test_pe_synthetic_timestamp():
     """合成一个最小 PE：验证解析的是 PE 头里的 TimeDateStamp，而不是随机偏移。"""
-    ts = int(datetime(2026, 10, 19, tzinfo=timezone.utc).timestamp())
+    ts = int(datetime(2026, 10, 19, tzinfo=UTC).timestamp())
     buf = bytearray(0x200)
     buf[0:2] = b"MZ"
     struct.pack_into("<I", buf, 0x3C, 0x80)

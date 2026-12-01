@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "p2s"
-version = "1.6.7"
+version = "1.6.8"
 description = "php2shell (CVE-2026-109618 / CVE-2026-109619) detection & exposure assessment toolkit"
 readme = "README.md"
 # 真实下限由依赖决定：starlette 1.10 需 >=3.11，fastapi/pydantic/pytest 需 >=3.10。
@@ -56,8 +56,22 @@ p2s-agent = "p2s.agent.agent:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-# 说明：仓库里没有 src/p2s/rules 与 src/p2s/data 目录，规则以 Python 数据形式
-# 内置于 core/rules.py，因此不再声明 package-data（原来的声明是空配置）。
+# 包数据（运行时必需，缺了 wheel 装完即崩）
+#
+# 这些文件**在模块导入时就被读取**：
+#   core/data/markers.json      → patchmarkers.py:37
+#   console/templates/app.css    → ui_css.py:10
+#   console/templates/*.html     → ui.py:18-22
+#   console/ui_pages/js/*.js     → 各 ui_pages/*.py:4
+# 少了任何一项，`import p2s.console.app` 都会直接 FileNotFoundError。
+# 之前的注释说"仓库里没有 data 目录"——对 rules 成立，对 data 不成立。
+[tool.setuptools.package-data]
+p2s = [
+    "console/templates/*.html",
+    "console/templates/*.css",
+    "console/ui_pages/js/*.js",
+    "core/data/*.json",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -66,15 +80,15 @@ addopts = "-q"
 
 [tool.ruff]
 line-length = 110
-target-version = "py39"
+# 与 requires-python 保持一致（>=3.11）。此前写 py39 是历史遗留：
+# 锁定的依赖（starlette 1.10 需 >=3.11）本来就不支持 3.9，
+# 而 ruff 按 3.9 语义检查会掩盖 3.10+ 的语法问题。
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = [
     "E501",
-    # 项目面向 Python 3.9，刻意保留 Optional[...] 写法以保证注解在 3.9 上语义一致
-    "UP007",
-    "UP045",
 ]
 
 # app.py 用 `from .deps import *` 复用共享底座（拆分层的一部分）。

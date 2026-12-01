@@ -33,23 +33,32 @@ def _version() -> str:
 VERSION = _version()
 
 #: 完整交付包收录的顶层目录/文件
+#:
+#: 注意 ``.github`` 在**仓库根**（CI 定义在 .github/workflows/ci.yml），
+#: 之前误写成 ``app/.github`` —— 该目录不存在，而 add_path 对缺失路径
+#: 只打印一行提示就跳过，于是打包"成功"但交付包里没有 CI 配置。
 BUNDLE = [
-    "README.md",
-    "app/src", "app/tests", "app/scripts", "app/examples", "app/docs", "app/.github",
-    "app/Dockerfile", "app/docker-compose.yml", "app/Makefile", "app/pyproject.toml",
+    "README.md", "CHANGELOG.md", "LICENSE", "NOTICE",
+    "app/src", "app/tests", "app/scripts", "app/examples", "app/docs",
+    "app/Dockerfile", "app/docker-compose.yml", "app/.dockerignore",
+    "app/Makefile", "app/pyproject.toml", "app/requirements.lock.txt",
     "app/README.md", "app/.gitignore",
+    ".github",
     "docs", "samples",
+    "tools",
 ]
 
-#: 仅源码包收录
+#: 仅源码包收录（相对 app/）
 CODE = [
-    "src", "tests", "scripts", "examples", "docs", ".github",
-    "Dockerfile", "docker-compose.yml", "Makefile", "pyproject.toml", "README.md", ".gitignore",
+    "src", "tests", "scripts", "examples", "docs",
+    "Dockerfile", "docker-compose.yml", ".dockerignore",
+    "Makefile", "pyproject.toml", "requirements.lock.txt", "README.md", ".gitignore",
 ]
 
 SKIP_DIRS = {".venv", ".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
-             "p2s-data", "reports", "node_modules", ".run"}
-SKIP_SUFFIX = {".pyc", ".pyo", ".tmp"}
+             "p2s-data", "reports", "node_modules", ".run", "dist", "build"}
+#: .log / .bak / .orig 都是调试残留或备份，不该进交付包
+SKIP_SUFFIX = {".pyc", ".pyo", ".tmp", ".log", ".bak", ".orig"}
 SKIP_NAMES = {".p2s-port", "host-report.json"}
 
 
@@ -60,8 +69,9 @@ def add_path(zf: zipfile.ZipFile, base: Path, rel: str, prefix: str) -> int:
         zf.write(src, f"{prefix}{rel}")
         return 1
     if not src.is_dir():
-        print(f"  ! 跳过（不存在）: {rel}")
-        return 0
+        # 缺失路径必须**报错**，不能静默跳过：静默跳过会让打包"成功"
+        # 但交付包内容缺失（曾经就丢过 CI 配置与变更记录）。
+        raise SystemExit(f"打包失败：收录清单里的路径不存在 —— {src}")
     for p in sorted(src.rglob("*")):
         if not p.is_file():
             continue

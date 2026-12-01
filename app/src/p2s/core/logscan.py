@@ -15,7 +15,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from .redact import redact
 from .rules import RULES, SEVERITY_ORDER, Rule
@@ -41,16 +41,16 @@ class LogRecord:
     """一条归一化后的日志记录。"""
 
     raw: str = ""
-    ts: Optional[datetime] = None
-    ip: Optional[str] = None
-    method: Optional[str] = None
-    uri: Optional[str] = None
-    status: Optional[int] = None
-    size: Optional[int] = None
-    ua: Optional[str] = None
-    referer: Optional[str] = None
-    body: Optional[str] = None
-    resp_body: Optional[str] = None
+    ts: datetime | None = None
+    ip: str | None = None
+    method: str | None = None
+    uri: str | None = None
+    status: int | None = None
+    size: int | None = None
+    ua: str | None = None
+    referer: str | None = None
+    body: str | None = None
+    resp_body: str | None = None
     req_headers: dict[str, str] = field(default_factory=dict)
     resp_headers: dict[str, str] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
@@ -76,9 +76,9 @@ class Finding:
     severity: str
     dimension: str
     cves: list[str]
-    ts: Optional[str]
-    ip: Optional[str]
-    uri: Optional[str]
+    ts: str | None
+    ip: str | None
+    uri: str | None
     evidence: str
     description: str = ""
 
@@ -88,7 +88,7 @@ class Finding:
         return d
 
 
-def _parse_ts(value: str | None) -> Optional[datetime]:
+def _parse_ts(value: str | None) -> datetime | None:
     if not value:
         return None
     v = value.strip()
@@ -103,7 +103,7 @@ def _parse_ts(value: str | None) -> Optional[datetime]:
         return None
 
 
-def parse_line(line: str) -> Optional[LogRecord]:
+def parse_line(line: str) -> LogRecord | None:
     """自动识别并解析一行日志。无法识别时返回 None。"""
     line = line.strip()
     if not line:
@@ -277,7 +277,7 @@ def _filenames(body: str) -> list[str]:
     return out
 
 
-def _match(rule: Rule, rec: LogRecord, ctx: dict) -> Optional[str]:
+def _match(rule: Rule, rec: LogRecord, ctx: dict) -> str | None:
     m = rule.matcher
     if m == "upload_progress":
         if rec.body and _UPLOAD_PROGRESS_RE.search(rec.body):

@@ -1,0 +1,53 @@
+# 构建上下文排除清单
+#
+# 没有这个文件时，`docker build .` 会把整个 app/ 目录发进去 ——
+# 包括本地 Windows 虚拟环境 .venv/（数百 MB，含 .exe）、
+# pytest / ruff 缓存、egg-info 构建产物、运行时数据与日志。
+# 既拖慢构建，又可能把 Windows 二进制带进镜像。
+
+# 虚拟环境与依赖缓存
+.venv/
+venv/
+env/
+
+# Python 构建产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# 测试与工具缓存
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# 运行时数据与日志（绝不能进镜像）
+p2s-data/
+data/
+*.log
+*.log.tmp
+logs/
+reports/
+.p2s-port
+console-run.log
+
+# 版本控制与 IDE
+.git/
+.gitignore
+.github/
+.vscode/
+.idea/
+
+# 文档与截图（运行不需要）
+docs/
+*.md
+!README.md
+
+# 其它
+Makefile
+scripts/*.ps1

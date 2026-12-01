@@ -13,7 +13,6 @@ from __future__ import annotations
 import platform
 import re
 import subprocess
-from typing import Optional
 
 IS_WINDOWS = platform.system() == "Windows"
 
@@ -87,7 +86,7 @@ def oui_of(mac: str) -> str:
     return f"{h[:2]}:{h[2:4]}:{h[4:6]}" if h else ""
 
 
-def lookup(mac: str) -> Optional[str]:
+def lookup(mac: str) -> str | None:
     """OUI → 厂商名。"""
     oui = oui_of(mac)
     if not oui:
@@ -126,7 +125,7 @@ def read_arp_table() -> dict[str, str]:
     return out
 
 
-def vendor_for_ip(ip: str, arp: dict[str, str] | None = None) -> tuple[Optional[str], Optional[str]]:
+def vendor_for_ip(ip: str, arp: dict[str, str] | None = None) -> tuple[str | None, str | None]:
     """返回 (MAC, 厂商名)。"""
     arp = arp if arp is not None else read_arp_table()
     mac = arp.get(ip)

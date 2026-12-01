@@ -18,11 +18,20 @@ from __future__ import annotations
 
 import ipaddress
 import os
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
-__all__ = ["make_client", "proxy_mounts", "tls_verify"]
+__all__ = ["make_client", "proxy_mounts", "tls_verify", "read_bounded", "MAX_BODY_BYTES"]
+
+
+#: 响应体读取上限（字节）。默认 2 MB。
+#:
+#: 为什么要限：主动探测会向**已被判定为可能有漏洞**的目标发请求，
+#: 而这类目标恰恰可能是被攻陷过的 —— 它可以对任何请求返回 4 GB 响应体。
+#: httpx 的非流式请求会把整个响应读进内存，没有上限就等于让目标
+#: 反向打垮扫描器自身。
+MAX_BODY_BYTES = 2 * 1024 * 1024
 
 
 def _env(*names: str) -> str:
@@ -33,7 +42,7 @@ def _env(*names: str) -> str:
     return ""
 
 
-def _normalize_no_proxy_entry(entry: str) -> Optional[str]:
+def _normalize_no_proxy_entry(entry: str) -> str | None:
     """把 NO_PROXY 条目规整成 httpx 能解析的主机形态。
 
     IPv6 必须保留方括号（`all://[::1]` 合法，`all://::1` 非法），
@@ -120,3 +129,44 @@ def make_client(**kwargs: Any) -> httpx.Client:
             kwargs["mounts"] = m
     kwargs.setdefault("verify", tls_verify())
     return httpx.Client(**kwargs)
+
+
+def read_bounded(resp: httpx.Response, limit: int = MAX_BODY_BYTES) -> tuple[bytes, bool]:
+    """从已读取的响应里取前 ``limit`` 字节，并报告是否被截断。
+
+    非流式请求下 ``resp.content`` 已经是完整响应体，这里只做**逻辑截断**；
+    真正的内存保护要靠流式读取（见 ``stream_body``）。
+    """
+    data = resp.content or b""
+    if len(data) > limit:
+        return data[:limit], True
+    return data, False
+
+
+async def stream_body(resp: httpx.Response, limit: int = MAX_BODY_BYTES) -> tuple[bytes, bool]:
+    """流式读取响应体，最多取 ``limit`` 字节。返回 (内容, 是否被截断)。
+
+    用法（配合 httpx 的流式请求）：
+        async with client.stream("GET", url) as resp:
+            body, truncated = await stream_body(resp)
+
+    超过上限就立刻停止读取 —— 目标再怎么返回也不会撑爆扫描器内存。
+    """
+    chunks: list[bytes] = []
+    total = 0
+    truncated = False
+    async for chunk in resp.aiter_bytes():
+        if not chunk:
+            continue
+        remaining = limit - total
+        if remaining <= 0:
+            truncated = True
+            break
+        if len(chunk) > remaining:
+            chunks.append(chunk[:remaining])
+            total = limit
+            truncated = True
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks), truncated

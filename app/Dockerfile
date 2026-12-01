@@ -1,15 +1,21 @@
 # ---- 构建阶段 ----
-FROM python:3.12-slim AS builder
+# 基础镜像固定到具体 patch 版本，避免上游变动导致构建不可复现。
+# （digest 需要定期更新才能拿到安全补丁，这里固定 patch 版本是折中。）
+FROM python:3.12.8-slim AS builder
 WORKDIR /build
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md requirements.lock.txt ./
 COPY src ./src
+# 依赖用锁文件固定，保证镜像里的版本与本地/CI 一致。
+# 之前用 `pip install ".[console]"` —— 版本随构建时间漂移，
+# 而 CI 又从不构建镜像，所以这个漂移没人发现。
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir --prefix=/install ".[console]"
+    pip install --no-cache-dir --prefix=/install -r requirements.lock.txt && \
+    pip install --no-cache-dir --prefix=/install --no-deps .
 
 # ---- 运行阶段 ----
-FROM python:3.12-slim
+FROM python:3.12.8-slim
 LABEL org.opencontainers.image.title="p2s" \
-      org.opencontainers.image.version="1.6.7" \
+      org.opencontainers.image.version="1.6.8" \
       org.opencontainers.image.description="php2shell 检测控制台 (CVE-2026-109618 / CVE-2026-109619)"
 
 RUN useradd -r -u 10001 -m -d /app p2s && \

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from .signatures import PORT_SIGNATURES, SIGNATURES, TYPE_LABELS, Field, Sig, T
 
@@ -208,9 +208,9 @@ def classify(
     services: list[Any],
     open_ports: list[int],
     *,
-    meaningful_ports: Optional[list[int]] = None,
-    mac: Optional[str] = None,
-    mac_vendor: Optional[str] = None,
+    meaningful_ports: list[int] | None = None,
+    mac: str | None = None,
+    mac_vendor: str | None = None,
 ) -> Classification:
     """综合多源证据给出设备分类。
 

@@ -9,6 +9,7 @@
   · 调度线程**只在主进程启动时创建一次**（uvicorn --reload 会重复，故用文件锁标记）；
   · 调度触发的是与手动扫描**完全相同**的任务路径，避免"自动扫描行为不一致"。
 """
+
 from __future__ import annotations
 
 import json
@@ -30,7 +31,14 @@ SCHEDULE_FILE = DATA_DIR / "schedule.json"
 MAX_AUDIT_LINES = 5000
 
 _WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
-_AUDIT_SKIP = {"/api/login", "/api/logout", "/api/agent/report", "/api/scan/logs/upload"}
+
+#: 不记审计的路径。
+#:
+#: 注意：**``/api/login`` 必须留在审计范围内** —— 登录尝试（尤其是失败的）
+#: 是暴力破解的取证材料，漏掉它等于关掉了最重要的审计信号。
+#: 之前这里写的是 ``pass``（本意是 return），导致整个跳过列表完全失效；
+#: 若"顺手修好"成 return 而不调整本集合，登录尝试就会从审计里消失 —— 那才是退化。
+_AUDIT_SKIP = {"/api/logout", "/api/agent/report", "/api/scan/logs/upload"}
 
 #: 计划配置的读-改-写必须串行：调度线程与 API 线程各自持有一份快照，
 #: 交错保存会互相覆盖（用户刚改的配置被调度线程的旧快照冲掉）。
@@ -45,7 +53,7 @@ def record_audit(method: str, path: str, status: int, actor: str, ip: str) -> No
     if method not in _WRITE_METHODS or not path.startswith("/api"):
         return
     if path in _AUDIT_SKIP or path.startswith("/api/jobs/") and path.endswith("/cancel"):
-        pass
+        return
     try:
         entry = {
             "ts": datetime.now().isoformat(timespec="seconds"),
@@ -79,7 +87,7 @@ def read_audit(limit: int = 200, q: str = "") -> list[dict]:
     if not AUDIT_FILE.exists():
         return []
     try:
-        lines = AUDIT_FILE.read_text(encoding="utf-8").splitlines()[-max(1, min(limit, 1000)):]
+        lines = AUDIT_FILE.read_text(encoding="utf-8").splitlines()[-max(1, min(limit, 1000)) :]
     except OSError:
         return []
     out: list[dict] = []
@@ -143,7 +151,8 @@ def load_schedules() -> list[dict]:
             raw = {}
             try:
                 broken = SCHEDULE_FILE.with_name(
-                    SCHEDULE_FILE.name + f".corrupt-{datetime.now():%Y%m%d%H%M%S}")
+                    SCHEDULE_FILE.name + f".corrupt-{datetime.now():%Y%m%d%H%M%S}"
+                )
                 SCHEDULE_FILE.replace(broken)
             except OSError:
                 pass
@@ -151,7 +160,7 @@ def load_schedules() -> list[dict]:
     if isinstance(raw, dict) and isinstance(raw.get("schedules"), list):
         items = raw["schedules"]
     elif isinstance(raw, dict) and ("cidr" in raw or "every_minutes" in raw):
-        items = [raw]                       # 旧格式：单条
+        items = [raw]  # 旧格式：单条
     else:
         items = []
 
@@ -170,8 +179,7 @@ def load_schedules() -> list[dict]:
 
 
 def save_schedules(items: list[dict]) -> None:
-    _atomic_write(SCHEDULE_FILE,
-                  json.dumps({"schedules": items}, ensure_ascii=False, indent=2))
+    _atomic_write(SCHEDULE_FILE, json.dumps({"schedules": items}, ensure_ascii=False, indent=2))
 
 
 def _seconds_until_next(cfg: dict) -> int:
@@ -238,8 +246,7 @@ def api_list_schedules() -> dict:
     items = load_schedules()
     for it in items:
         it["next_run_in"] = _seconds_until_next(it)
-    return {"schedules": items, "total": len(items),
-            "enabled": sum(1 for x in items if x.get("enabled"))}
+    return {"schedules": items, "total": len(items), "enabled": sum(1 for x in items if x.get("enabled"))}
 
 
 @router.post("/api/schedules")
@@ -348,13 +355,21 @@ def _notify(cfg: dict, job: dict) -> None:
         return
     try:
         from urllib.request import Request, urlopen
-        body = json.dumps({
-            "schedule_id": cfg.get("id"), "name": cfg.get("name"),
-            "job_id": job.get("id"), "state": job.get("state"),
-            "message": job.get("message"), "total": job.get("total"),
-            "done": job.get("done"), "error": job.get("error"),
-            "at": datetime.now().isoformat(timespec="seconds"),
-        }, ensure_ascii=False).encode()
+
+        body = json.dumps(
+            {
+                "schedule_id": cfg.get("id"),
+                "name": cfg.get("name"),
+                "job_id": job.get("id"),
+                "state": job.get("state"),
+                "message": job.get("message"),
+                "total": job.get("total"),
+                "done": job.get("done"),
+                "error": job.get("error"),
+                "at": datetime.now().isoformat(timespec="seconds"),
+            },
+            ensure_ascii=False,
+        ).encode()
         req = Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
         urlopen(req, timeout=8).close()
     except Exception:
@@ -365,9 +380,15 @@ def _fire(cfg: dict, items: list[dict] | None = None) -> dict:
     """按与手动扫描相同的路径提交任务，并记录 last_run / last_job。"""
     from .scan_api import JobIn, api_create_job  # 延迟导入，避免循环依赖
 
-    body = JobIn(kind="discover", cidr=cfg.get("cidr") or "", hosts=cfg.get("hosts") or [],
-                 quick=bool(cfg.get("quick", True)), save=bool(cfg.get("save", True)),
-                 group=str(cfg.get("group") or "auto"), note=f"定时扫描：{cfg.get('name','')}")
+    body = JobIn(
+        kind="discover",
+        cidr=cfg.get("cidr") or "",
+        hosts=cfg.get("hosts") or [],
+        quick=bool(cfg.get("quick", True)),
+        save=bool(cfg.get("save", True)),
+        group=str(cfg.get("group") or "auto"),
+        note=f"定时扫描：{cfg.get('name', '')}",
+    )
     job = api_create_job(body)
     cfg["last_run"] = datetime.now().isoformat(timespec="seconds")
     cfg["last_job"] = str(job.get("id") or "")
@@ -380,17 +401,32 @@ def _fire(cfg: dict, items: list[dict] | None = None) -> dict:
         save_schedules(items)
 
     def waiter() -> None:
-        """等任务结束 → 决定是否重试 → 有 notify_url 就回调。"""
-        from . import store  # 局部导入，避免循环
-        for _ in range(240):                # 最多等 20 分钟
+        """等任务结束 → 决定是否重试 → 有 notify_url 就回调。
+
+        这里必须用 **JobManager**（deps.JOBS）取任务：
+        之前写的是 ``from . import store`` —— console/ 下**没有 store 模块**，
+        而该 import 在 try 之外 → 线程立刻因 ModuleNotFoundError 死亡 →
+        _notify() 永远不被调用（客户配的 Webhook 告警静默失效，
+        运维以为在发、实际没有），next_retry() 也永远不写回（失败重试失效）。
+        这是一段典型的"看着像实现了、其实从没跑过"的死代码。
+        """
+        from .deps import JOBS
+
+        job_id = str(cfg.get("last_job") or "")
+        if not job_id:
+            return
+        for _ in range(240):  # 最多等 20 分钟
             time.sleep(5)
             try:
-                cur = store.get_job(cfg["last_job"])
+                cur = JOBS.get(job_id)
             except Exception:
                 return
-            if not cur or cur.get("state") not in ("done", "failed", "canceled", "cancelled"):
+            if cur is None:
                 continue
-            patch = next_retry(cfg, cur.get("state"))
+            state = str(getattr(cur, "state", "") or "")
+            if state not in ("done", "failed", "canceled", "cancelled"):
+                continue
+            patch = next_retry(cfg, state)
             if patch:
                 cfg.update(patch)
                 with _sched_lock:
@@ -398,12 +434,13 @@ def _fire(cfg: dict, items: list[dict] | None = None) -> dict:
                     for i, it in enumerate(items2):
                         if it["id"] == cfg["id"]:
                             items2[i].update(patch)
-                            items2[i]["last_state"] = str(cur.get("state") or "")
+                            items2[i]["last_state"] = state
                             save_schedules(items2)
                             break
             if cfg.get("notify_url"):
-                _notify(cfg, cur)
+                _notify(cfg, cur.to_dict())
             return
+
     threading.Thread(target=waiter, daemon=True).start()
     return job
 
@@ -436,7 +473,7 @@ def start_scheduler() -> None:
                                 _fire(it, items)
                                 changed = True
                                 continue
-                            continue                 # 等待重试期间不触发正常周期
+                            continue  # 等待重试期间不触发正常周期
                         if _seconds_until_next(it) <= 0:
                             _fire(it, items)
                             changed = True
@@ -459,6 +496,7 @@ def start_scheduler() -> None:
 # --------------------------------------------------------------------------
 def _age_hours(ts: str) -> float | None:
     from datetime import datetime as _dt
+
     try:
         t = _dt.fromisoformat((ts or "").replace("Z", "")).timestamp()
     except ValueError:
@@ -474,7 +512,7 @@ def api_scan_duplicate(kind: str = "logs", label: str = "", hours: int = 24) -> 
     if not label:
         return {"hit": None}
     window = max(1, min(int(hours), 24 * 30))
-    for s in _load_scans(None, full=False):          # 已按时间倒序
+    for s in _load_scans(None, full=False):  # 已按时间倒序
         if s.get("kind") != kind:
             continue
         if (s.get("target_label") or "").strip() != label.strip():
@@ -482,9 +520,15 @@ def api_scan_duplicate(kind: str = "logs", label: str = "", hours: int = 24) -> 
         age = _age_hours(s.get("started_at") or "")
         if age is None or age > window:
             continue
-        return {"hit": {"scan_id": s.get("scan_id"), "age_hours": round(age, 1),
-                        "findings": s.get("finding_count", 0),
-                        "risk": s.get("risk"), "started_at": s.get("started_at")}}
+        return {
+            "hit": {
+                "scan_id": s.get("scan_id"),
+                "age_hours": round(age, 1),
+                "findings": s.get("finding_count", 0),
+                "risk": s.get("risk"),
+                "started_at": s.get("started_at"),
+            }
+        }
     return {"hit": None}
 
 
@@ -494,13 +538,13 @@ def api_scan_duplicate(kind: str = "logs", label: str = "", hours: int = 24) -> 
 # 保守策略：同一内容指纹只保留最新 keep 份；且**只清理超过 min_age_days 天的旧报告**，
 # 当天刚跑出来的一律不动。默认 keep=3 天=7，可用环境变量调整；P2S_AUTO_PRUNE=0 关闭。
 # --------------------------------------------------------------------------
-def prune_scan_files(keep: int = 3, min_age_days: int = 7, apply: bool = True,
-                     max_total: int = 0) -> dict:
+def prune_scan_files(keep: int = 3, min_age_days: int = 7, apply: bool = True, max_total: int = 0) -> dict:
     """保留策略委托给 core.retention（单一实现，CLI 与接口共用）。"""
     from .deps import SCANS_DIR
 
-    return retention.prune_scans(SCANS_DIR, keep=keep, min_age_days=min_age_days,
-                                 max_total=max_total, apply=apply)
+    return retention.prune_scans(
+        SCANS_DIR, keep=keep, min_age_days=min_age_days, max_total=max_total, apply=apply
+    )
 
 
 def prune_uploads(max_age_days: int = 7, apply: bool = True) -> dict:

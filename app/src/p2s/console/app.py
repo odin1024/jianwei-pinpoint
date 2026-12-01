@@ -7,6 +7,7 @@
   - PHP 暴露面：只看跑 PHP 的资产，版本 vs 修复基线矩阵
   - 日志分析 / 本地取证 / 规则中心 / IOC 库 / 报告中心
 """
+
 from __future__ import annotations
 
 import json
@@ -31,6 +32,21 @@ app = FastAPI(
     version=VERSION,
 )
 
+#: 请求体上限（字节）。
+#: Starlette 的 RequestBodyLimitMiddleware **只在配置了限额时才生效**
+#: （不配就是不限）。不设限时，接受任意 JSON dict 的接口
+#: （/api/agent/import、/api/assets/restore、/api/schedules）可以把
+#: 超大 JSON 灌进内存 —— 内存 DoS。
+#: 4 MB 足以覆盖正常用法（日志上传走 multipart 流式路径，有独立上限）。
+MAX_REQUEST_BODY = 4 * 1024 * 1024
+
+try:
+    from starlette.middleware.body_limit import RequestBodyLimitMiddleware
+
+    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_REQUEST_BODY)
+except ImportError:  # pragma: no cover —— 旧版 Starlette 没有该中间件
+    pass
+
 # 共享底座（路径/存储/鉴权/任务/CSV）已拆到 deps.py
 from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩盖未定义名
     _UNAUTH_OK,
@@ -39,11 +55,15 @@ from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩�
     SCANS_DIR,
     SESSION_COOKIE,
     SESSION_TTL,
+    _clear_login_failures,
+    _cookie_secure,
     _credentials_ok,
     _csv_response,
     _issue_session,
     _load_assets,
     _load_scans,
+    _login_blocked,
+    _record_login_failure,
     _scan_summary,
     _session_valid,
     _sessions,
@@ -65,9 +85,13 @@ async def _auth_and_headers(request: Request, call_next):
     # 对 HTML 一律禁缓存；静态资源本来就没有外链，不影响性能。
     # 审计：记录所有写操作（失败不影响主请求）
     try:
-        record_audit(request.method, path, response.status_code,
-                     ADMIN_USER if _session_valid(request.cookies.get(SESSION_COOKIE)) else "",
-                     request.client.host if request.client else "")
+        record_audit(
+            request.method,
+            path,
+            response.status_code,
+            ADMIN_USER if _session_valid(request.cookies.get(SESSION_COOKIE)) else "",
+            request.client.host if request.client else "",
+        )
     except Exception:
         pass
 
@@ -94,8 +118,6 @@ async def _auth_and_headers(request: Request, call_next):
 class AgentReportIn(BaseModel):
     hostname: str = ""
     data: dict[str, Any] = {}
-
-
 
 
 # --------------------------------------------------------------------------
@@ -147,8 +169,7 @@ def api_about() -> dict:
         },
         "scope": {
             "cves": ["CVE-2026-109618", "CVE-2026-109619"],
-            "fixed_releases": {"8.5": "8.5.12", "8.4": "8.4.27",
-                               "8.3": "8.3.36", "8.2": "8.2.35"},
+            "fixed_releases": {"8.5": "8.5.12", "8.4": "8.4.27", "8.3": "8.3.36", "8.2": "8.2.35"},
             "layers": ["PHP ini", "PHP-FPM", "Web 服务器", "systemd", "Kubernetes"],
         },
         "rules": st,
@@ -170,14 +191,25 @@ def api_about() -> dict:
 
 
 @app.post("/api/login")
-def api_login(body: LoginIn) -> Response:
+def api_login(body: LoginIn, request: Request) -> Response:
+    ip = request.client.host if request.client else ""
+    if _login_blocked(ip):
+        raise HTTPException(status_code=429, detail="尝试过于频繁，请稍后再试")
     if not _credentials_ok(body.username, body.password):
-        time.sleep(0.4)          # 拖慢暴力破解
+        _record_login_failure(ip)
+        time.sleep(0.4)  # 拖慢暴力破解
         raise HTTPException(status_code=401, detail="口令错误")
+    _clear_login_failures(ip)
     sid = _issue_session()
     resp = JSONResponse({"ok": True})
     resp.set_cookie(
-        SESSION_COOKIE, sid, max_age=SESSION_TTL, httponly=True, samesite="lax", path="/"
+        SESSION_COOKIE,
+        sid,
+        max_age=SESSION_TTL,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        secure=_cookie_secure(request),
     )
     return resp
 
@@ -274,7 +306,6 @@ from .assets_api import router as assets_router
 app.include_router(assets_router)
 
 
-
 # --------------------------------------------------------------------------
 # 扫描
 #
@@ -350,8 +381,10 @@ def _export_sigma() -> str:
                     "status: experimental",
                     "description: " + _yaml_quote(r.description),
                     "references:",
-                    "  - " + _yaml_quote("https://github.com/php/php-src/security/advisories/GHSA-w8hw-w9fx-j79w"),
-                    "  - " + _yaml_quote("https://github.com/php/php-src/security/advisories/GHSA-6wmf-4rv5-p3rp"),
+                    "  - "
+                    + _yaml_quote("https://github.com/php/php-src/security/advisories/GHSA-w8hw-w9fx-j79w"),
+                    "  - "
+                    + _yaml_quote("https://github.com/php/php-src/security/advisories/GHSA-6wmf-4rv5-p3rp"),
                     "author: p2s",
                     f"date: {today}",
                     "tags:",
@@ -418,7 +451,7 @@ def _export_suricata() -> str:
         ctype = _SURICATA_CLASSTYPE.get(r.severity, "misc-activity")
         lines.append(
             f'alert http any any -> any any (msg:"{msg}"; '
-            f"flow:established,to_server; content:\"{kw}\"; nocase;{sticky} "
+            f'flow:established,to_server; content:"{kw}"; nocase;{sticky} '
             f"classtype:{ctype}; sid:{9900100 + idx * 10}; rev:1;)"
         )
     return "\n".join(lines)
@@ -432,10 +465,8 @@ def api_rules_export(fmt: str) -> Response:
     """
     builders = {
         "sigma": (_export_sigma, "text/yaml; charset=utf-8", "p2s-php2shell.sigma.yml"),
-        "modsecurity": (_export_modsecurity, "text/plain; charset=utf-8",
-                        "p2s-php2shell-modsecurity.conf"),
-        "suricata": (_export_suricata, "text/plain; charset=utf-8",
-                     "p2s-php2shell-suricata.rules"),
+        "modsecurity": (_export_modsecurity, "text/plain; charset=utf-8", "p2s-php2shell-modsecurity.conf"),
+        "suricata": (_export_suricata, "text/plain; charset=utf-8", "p2s-php2shell-suricata.rules"),
     }
     if fmt not in builders:
         raise HTTPException(status_code=400, detail="仅支持 sigma / modsecurity / suricata")
@@ -472,9 +503,6 @@ app.include_router(ops_router)
 app.include_router(hardening_router)
 
 
-
-
-
 #: 配置项的期望值（服务端统一判定，避免脚本版本差异导致结论不一致）
 # Agent 路由（/api/agent/*、主机报告归一化）已拆到 agent_api.py
 # 兼容再导出：测试与外部脚本历史上从 app 导入这两个归一化函数
@@ -492,46 +520,9 @@ app.include_router(agent_router)
 # --------------------------------------------------------------------------
 
 
-
-
 #: 判定"资产发生变化"时比较的字段。
 #: 只认会改变结论的字段 —— product/device_label 只是文案（例如"捷普设备（证书域名）"这类
 #: 推断标签每次可能微调），把它们算作变化会让"变化"列全亮，失去信号价值。
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --------------------------------------------------------------------------
@@ -546,33 +537,76 @@ app.include_router(agent_router)
 
 @app.get("/api/php-exposure/export")
 def api_php_export() -> Response:
-    rows: list[list[Any]] = [[
-        "host", "device", "php_version", "sapi", "fixed_release",
-        "status", "exposure", "risk", "owner", "group",
-    ]]
+    rows: list[list[Any]] = [
+        [
+            "host",
+            "device",
+            "php_version",
+            "sapi",
+            "fixed_release",
+            "status",
+            "exposure",
+            "risk",
+            "owner",
+            "group",
+        ]
+    ]
     for r in api_php_exposure()["rows"]:
-        rows.append([
-            r.get("host", ""), r.get("device_label", ""), r.get("php_version") or "",
-            r.get("sapi") or "", r.get("fixed_release") or "", r.get("status", ""),
-            r.get("exposure", ""), r.get("risk", ""), r.get("owner") or "", r.get("group") or "",
-        ])
+        rows.append(
+            [
+                r.get("host", ""),
+                r.get("device_label", ""),
+                r.get("php_version") or "",
+                r.get("sapi") or "",
+                r.get("fixed_release") or "",
+                r.get("status", ""),
+                r.get("exposure", ""),
+                r.get("risk", ""),
+                r.get("owner") or "",
+                r.get("group") or "",
+            ]
+        )
     return _csv_response(rows, "p2s-php-exposure.csv")
 
 
 @app.get("/api/host/export")
 def api_host_export() -> Response:
     assets = _load_assets()
-    rows: list[list[Any]] = [[
-        "host", "device_type", "device_label", "vendor", "os_hint", "php_present",
-        "php_version", "sapi", "exposure", "risk", "group", "owner", "note",
-    ]]
+    rows: list[list[Any]] = [
+        [
+            "host",
+            "device_type",
+            "device_label",
+            "vendor",
+            "os_hint",
+            "php_present",
+            "php_version",
+            "sapi",
+            "exposure",
+            "risk",
+            "group",
+            "owner",
+            "note",
+        ]
+    ]
     for a in assets:
-        rows.append([
-            a.get("host", ""), a.get("device_type", ""), a.get("device_label", ""),
-            a.get("vendor") or "", a.get("os_hint") or "", a.get("php_present"),
-            a.get("php_version") or "", a.get("sapi") or "", a.get("exposure", ""),
-            a.get("risk", ""), a.get("group") or "", a.get("owner") or "", a.get("note") or "",
-        ])
+        rows.append(
+            [
+                a.get("host", ""),
+                a.get("device_type", ""),
+                a.get("device_label", ""),
+                a.get("vendor") or "",
+                a.get("os_hint") or "",
+                a.get("php_present"),
+                a.get("php_version") or "",
+                a.get("sapi") or "",
+                a.get("exposure", ""),
+                a.get("risk", ""),
+                a.get("group") or "",
+                a.get("owner") or "",
+                a.get("note") or "",
+            ]
+        )
     return _csv_response(rows, "p2s-host-assets.csv")
 
 
@@ -582,6 +616,7 @@ def api_host_export() -> Response:
 @app.get("/", response_class=HTMLResponse)
 def dashboard() -> str:
     return DASHBOARD_HTML
+
 
 # 定时扫描调度（随进程启动，daemon 线程）
 start_scheduler()

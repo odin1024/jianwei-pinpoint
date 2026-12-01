@@ -33,6 +33,63 @@
 
 ---
 
+## [1.6.8] - 2026-12-01
+
+主题：**全面体检发现的 31 项问题 —— 5 项 P0 + 6 项 P1 + 20 项 P2 全部修复**
+
+本轮由一次多维度全面体检驱动（引擎 / 安全 / 构建三路并行审计 + 逐条复验）。
+**审计基线**：pytest 589 passed / ruff 全绿 —— 而下面这些 P0 缺陷，
+现有门禁一个都没能发现。说明过去的门禁只覆盖"函数级行为"，
+没有覆盖"端到端结论一致性"。本轮补上了这一层。
+
+### 一、P0：会让结论错误或产品不可用的 5 项
+
+| # | 问题 | 修复 |
+|---|---|---|
+| P0-1 | **发现扫描的报告对已确认受影响的资产反向漏报** —— 引擎算出 `exposure=exposed`，HTML 却写"未发现低于修复基线的 PHP 资产"。报告只认 `version_verdict`，而设备发现产出的资产根本没有这个键 | `report.py` 新增 `verdict_of()` / `is_exposed()`，兼容两种资产形状；MD 的版本/状态列与 HTML 的整改建议恢复正常 |
+| P0-2 | **EOL PHP 在本机取证路径被降级为"无需处置"**，且与 Agent 路径结论相反（同一台机器两个答案） | `versions.py` 新增 `NEEDS_ACTION_STATUSES` / `needs_action()` 作为唯一口径；`hostcheck` 两处路径统一引用 |
+| P0-3 | **`memory_limit` 期望值在规则库（128M）与取证侧（-1）之间矛盾** —— CVE-2026-109618 正是 OOM 路径，工具却在建议客户把内存限制设成无限制 | 新增 `core/settings.py` 作为期望值唯一来源（上游是规则库）；删除全部 `memory_limit=-1` 建议；`-1` 永不达标 |
+| P0-4 | **扫描报告路径穿越** —— `/api/scans/{scan_id}/data` 零校验拼路径，实测可读 `SCANS_DIR` 之外的文件（Windows 下 `\..` 词法折叠） | `scan_id` 与 `fmt` 走白名单校验（`_validate_scan_ref`）；删除接口同样修（原本可任意删文件） |
+| P0-5 | **wheel 装完即崩** —— `pyproject.toml` 缺 `[tool.setuptools.package-data]`，模板/JS/标记库都不在包里，而它们**在模块导入时就被读取** | 补 4 条 package-data glob；CI 新增 build job（构建 wheel → 校验包数据 → 干净 venv 安装 → import 冒烟 → docker build） |
+
+### 二、P1：漏报 / 静默失效 / 数据丢失的 6 项
+
+| # | 问题 | 修复 |
+|---|---|---|
+| P1-1 | **Agent 上报的运行时补丁标志被完全丢弃** → 发行版回移补丁误报、版本号造假漏报 | `versions.apply_patch_flag()` 抽为共用实现，Agent 与取证走同一份 |
+| P1-2 | **二进制补丁标记库整模块是死代码**；`getattr(v, "changelog_hit")` 恒为 False（Verdict 没这个字段），`binforensics.verdict()` 唯一能返回 patched 的分支永远走不到 | `hostcheck` 真正读二进制并调用 `patchmarkers.match_binary()`；新增 `_changelog_hit_for()` 显式查包 changelog |
+| P1-3 | **`jobs.json` 用固定 `.tmp` 名** → 进度线程与取消线程并发写，可能把半截内容搬上正，任务历史静默清空 | 抽出 `core/atomicfile.atomic_write()`（唯一 tmp 名），`jobs.py` 与 `deps.py` 共用；节流时间戳移进锁内 |
+| P1-4 | **定时计划的 Webhook 通知与失败重试从未执行** —— `from . import store` 引用不存在的模块且在 `try` 之外，waiter 线程立刻死亡 | 改用 `deps.JOBS.get()`；客户配的告警与重试真正生效 |
+| P1-5 | **SSRF 校验可绕过** —— `0.0.0.0`、IPv4-mapped IPv6（`::ffff:127.0.0.1`、`::ffff:169.254.169.254`）全部放行 | 先归一化 `ipv4_mapped` 再判断，并补 `is_unspecified` / `is_reserved` |
+| P1-6 | **Agent 令牌可伪造任意主机的取证结论**（台账投毒） | 只信"能自证来源"的上报覆盖既有资产；支持按主机绑定令牌（`P2S_AGENT_TOKEN` 为 JSON 映射），可单独吊销 |
+
+### 三、P2：工程与体验的 20 项
+
+- **判定口径**：补丁标志改严格等值匹配（子串匹配会被 PHP 警告文本骗过 → 真 vulnerable 被判已修复）；`pick_worst_php` 复用 `parse_version`（发行版后缀不再落到 `(999,)`）；`rulebook.for_php_version` 改数值比较（`"8.10" < "8.5"` 的字典序 bug）
+- **报告**：脱敏保住 64 位 SHA256 指纹（此前全被抹成 `[BASE64-BLOB len=64]`，客户无法再做 Shodan/Fofa 交叉比对）
+- **资源**：HTTP 响应体读取上限（探针打的是"可能有漏洞"的目标，最可能已被攻陷）；日志分析改按行迭代，不再整文件读入
+- **安全**：会话 Cookie 按协议自动加 `secure`；登录按来源 IP 限流 + 指数退避；全局请求体上限 4 MB；审计跳过列表修正（**`/api/login` 保留在审计内** —— 登录尝试是暴力破解的取证材料）
+- **构建**：新增 `.dockerignore`（此前构建上下文含整个 Windows `.venv/`）；Docker 改用锁文件；CI 加 `permissions: contents: read`、action SHA/版本固定、ruff 覆盖根级 `tools/`、载荷守护覆盖根 `docs/`、新增格式门禁（只查改动文件，格式债只减不增）
+- **依赖**：Python 版本统一为 3.11+（此前 pyproject / ruff / 交付文档三方矛盾，按文档装 3.9 会 pip 直接拒绝）；锁文件剔除无来源的孤儿包（PyYAML / Jinja2 等）
+- **发布**：交付包补回 `CHANGELOG.md` / `.github/` / `LICENSE` / `.dockerignore`（此前 `app/.github` 路径写错且缺失路径被静默跳过 —— 打包"成功"但内容缺失）；缺失路径现在直接报错
+- **文档**：签名库条数订正为 230（文档写 128）；交付文档补"对外暴露前必须设口令"警告
+- **脚本**：`publish_via_api.py` 的 GitHub token 改惰性获取（原先模块导入即 `SystemExit`，连带 `push_incremental.py` 崩溃）；`pip-audit` 指向锁文件而非 pyproject
+
+### 四、护栏测试
+
+新增 `tests/test_verdict_consistency.py`（44 条），覆盖"引擎结论 → 报告渲染 → 客户可见结论"
+这条完整链路，正是过去门禁的盲区：
+
+- discover 扫描的 MD/HTML 必须列出受影响资产，且不得写"未发现低于修复基线"
+- EOL 版本（5.6 / 7.4 / 8.0 / 8.1）在所有路径都必须 `needs_action=True`
+- `memory_limit` 期望值与规则库一致；`-1` 永不达标；全项目不得再建议 `-1`
+- Agent 路径必须应用补丁标志；矛盾时降级 unknown 而非判已修复
+- 报告脱敏不得破坏 64 位十六进制指纹
+- 扫描 ID / 格式的路径穿越（含端到端 HTTP）
+- Agent 不得改写无法自证来源的既有资产
+
+---
+
 ## [1.6.7] - 2026-11-27
 
 主题：**闭环评审报告里的 14 项遗留问题 —— 逐条核实，该做的做，不该做的说清楚**

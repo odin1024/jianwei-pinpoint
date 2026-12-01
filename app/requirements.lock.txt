@@ -13,8 +13,13 @@
 # 注意：本文件**不含** paramiko 及其依赖（属于 cloudtest extra），
 #   只在驱动云端实验场时使用，不是产品运行时依赖。
 #
+#   同样不含 PyYAML / Jinja2 / MarkupSafe / Pygments —— 这些是环境中
+#   遗留的包，pyproject 并未声明它们，src 里也从未 import 过。
+#   留着它们会让"锁文件 = 已验证声明集"这个约定失效。
+#
 # 更新时机：依赖升级后跑完全部门禁再重新导出，并在 CHANGELOG 记一笔。
-# 生成：venv\Scripts\python.exe -m pip freeze（过滤 cloudtest 闭包后排序）
+# 生成：make lock（venv\Scripts\python.exe -m pip freeze 后过滤 cloudtest
+#       闭包与孤儿包）
 # ==========================================================================
 
 annotated-doc==0.0.5
@@ -29,18 +34,14 @@ httpcore==1.0.9
 httpx==0.28.1
 idna==3.20
 iniconfig==2.3.1
-Jinja2==3.1.6
-MarkupSafe==3.0.4
 opentelemetry-api==1.45.1
 packaging==26.3
 pluggy==1.7.0
 pydantic==2.14.1
 pydantic_core==2.50.1
-Pygments==2.21.0
 pytest==9.2.0
 pytest-timeout==2.4.0
 python-multipart==0.0.32
-PyYAML==6.0.3
 ruff==0.17.3
 starlette==1.10.0
 typing-inspection==0.4.4

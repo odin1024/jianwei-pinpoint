@@ -39,6 +39,7 @@ docker compose up -d
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[console]"
+export P2S_CONSOLE_PASSWORD='换成你自己的强口令'
 p2s serve --host 0.0.0.0 --port 18080
 ```
 
@@ -48,10 +49,19 @@ Windows：
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[console]"
+$env:P2S_CONSOLE_PASSWORD = '换成你自己的强口令'
 p2s serve --port 18080
 ```
 
-**要求**：Python 3.9+。
+**要求**：Python **3.11+**（依赖 starlette 1.10 要求 >=3.11；写 3.9 是历史遗留，pip 会直接拒绝安装）。
+
+> ⚠️ **暴露到网络前必须设置口令**：`--host 0.0.0.0` 会让控制台监听所有网卡。
+> 未设置 `P2S_CONSOLE_PASSWORD` 时程序会**随机生成**一个并打印在启动日志里 ——
+> 这只保证"不是裸奔"，但口令每次重启都会变，且只存在于启动那一刻的终端输出。
+> 对外提供服务必须显式设置口令。
+>
+> 建议配合反向代理启用 HTTPS（见 `docs/04-部署/反向代理与TLS.md`）；
+> HTTPS 下会话 Cookie 会自动带 `secure` 标志。
 
 ---
 
@@ -125,7 +135,7 @@ p2s agent --console http://console.internal:18080 --interval 3600
         —— 源码含完整 webshell 字符串会被客户杀毒/EDR 拦截，工具装不上
 - [ ] `python -m pytest` 全绿
 - [ ] `python -m ruff check src tests scripts` 无告警
-- [ ] 确认客户环境的 Python 版本 ≥ 3.9（或提供 Docker 镜像）
+- [ ] 确认客户环境的 Python 版本 ≥ 3.11（或提供 Docker 镜像）
 - [ ] 与客户书面确认**授权扫描的资产范围**
 - [ ] 确认日志挂载路径与数据留存策略（客户可能有数据出境/留存合规要求）
 - [ ] 在客户环境做一次 PoC 演练：故意把一台测试机降到 8.4.26，验证工具能报出 `vulnerable`

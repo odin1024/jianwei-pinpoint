@@ -85,7 +85,7 @@
 | **MAC OUI** | 本机 ARP 表 + OUI 表 | `8c:1c:da` → 深信服 Sangfor |
 | **端口画像** | 端口集合 | 仅在没有任何标签证据时兜底 |
 
-签名库在 `core/signatures.py`（128 条），每条声明 **字段 + 子串 → 设备类型 / 厂商 / 具体产品**。
+签名库在 `core/signatures.py` + `core/signatures_extra.py`（230 条），每条声明 **字段 + 子串 → 设备类型 / 厂商 / 具体产品**。
 
 > **重要纪律**：通用词（`server` / `company` / `localhost` / `root`）**绝不能**作为厂商判据。
 > 实测中有大量设备证书就是 `CN=server,O=company`，把它当判据会全线误判。

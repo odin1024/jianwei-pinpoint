@@ -78,7 +78,7 @@
 | 192.168.1.230 | Web 服务器 | **PHP 应用站点**（`Set-Cookie: PHPSESSID`） |
 | 192.168.1.227 | 网络设备 | **准入控制系统 NAC**（标题 `准入控制系统`） |
 
-签名库 128 条（`core/signatures.py`），每条声明 **字段 + 子串 → 类型/厂商/产品**。
+签名库 230 条（`core/signatures.py` + `core/signatures_extra.py`），每条声明 **字段 + 子串 → 类型/厂商/产品**。
 通用词（`server`/`company`/`localhost`）绝不作判据 —— 实测大量设备证书就是 `CN=server,O=company`。
 
 完整说明见 [docs/DETECTION.md](docs/DETECTION.md)。

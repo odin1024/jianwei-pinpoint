@@ -10,6 +10,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -17,13 +18,14 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from ..core import discovery
 from ..core import report as report_mod
+from ..core.atomicfile import atomic_write
 from ..core.jobs import JobManager
 
 DATA_DIR = Path(os.environ.get("P2S_DATA_DIR", "./p2s-data"))
@@ -49,10 +51,15 @@ _ASSET_STORE = None
 # 一旦以 --host 0.0.0.0 部署，任何默认口令都等于把生产处置权限公开。
 # --------------------------------------------------------------------------
 SESSION_COOKIE = "p2s_session"
-SESSION_TTL = 12 * 3600          # 12 小时
-_UNAUTH_OK = {"/login", "/api/login", "/api/health", "/favicon.ico",
-              # Agent 用 X-P2S-Token 鉴权，不走会话 Cookie；端点内部自己校验令牌
-              "/api/agent/report"}
+SESSION_TTL = 12 * 3600  # 12 小时
+_UNAUTH_OK = {
+    "/login",
+    "/api/login",
+    "/api/health",
+    "/favicon.ico",
+    # Agent 用 X-P2S-Token 鉴权，不走会话 Cookie；端点内部自己校验令牌
+    "/api/agent/report",
+}
 
 #: 控制台账号名（口令一律走下面的随机生成 / 环境变量，不设默认值）
 ADMIN_USER = os.environ.get("P2S_ADMIN_USER", "admin")
@@ -76,8 +83,33 @@ if _generated_pw:
         file=sys.stderr,
     )
 
-#: Agent 上报令牌；缺省复用控制台口令，便于单机部署
+#: Agent 上报令牌。
+#:
+#: 缺省复用控制台口令，便于单机部署 —— 但**这不是好设计**：
+#: 令牌会被写进下发到每台目标主机的采集脚本里，分发面广、泄漏面广；
+#: 而它同时就是控制台登录口令，泄漏一个等于两个都失守。
+#:
+#: 现在支持**按主机绑定**的令牌（``P2S_AGENT_TOKEN`` 为 JSON 映射）：
+#:   {"10.0.0.5": "token-a", "web01.internal": "token-b"}
+#: 这种令牌只接受来自对应主机的上报，泄漏一张也只影响一台机器。
+#: 未绑定时仍接受任意来源（保持单机部署的易用性），但会打上标记。
 AGENT_TOKEN = os.environ.get("P2S_AGENT_TOKEN", CONSOLE_PASSWORD)
+
+#: 解析 P2S_AGENT_TOKEN 里的主机→令牌映射（若配的是 JSON）。
+_AGENT_TOKEN_MAP: dict[str, str] = {}
+try:
+    _raw_map = json.loads(AGENT_TOKEN) if AGENT_TOKEN.startswith("{") else {}
+    if isinstance(_raw_map, dict):
+        _AGENT_TOKEN_MAP = {str(k).strip().lower(): str(v) for k, v in _raw_map.items()}
+except (json.JSONDecodeError, AttributeError):
+    _AGENT_TOKEN_MAP = {}
+
+
+def agent_token_for(host: str) -> str:
+    """取某主机绑定的 Agent 令牌（未绑定则返回全局令牌）。"""
+    key = (host or "").strip().lower()
+    return _AGENT_TOKEN_MAP.get(key, AGENT_TOKEN)
+
 
 _sessions: dict[str, float] = {}
 _sessions_lock = threading.Lock()
@@ -85,10 +117,8 @@ _sessions_lock = threading.Lock()
 #: 日志路径白名单根目录（可用 P2S_LOG_ROOTS 以 os.pathsep 追加）
 #: 目标：允许「日志分析」这个功能本身需要的目录，同时挡住 /etc/shadow、
 #: C:\Windows\win.ini 这类任意文件读取。
-_LOG_ROOTS = [UPLOAD_DIR, (Path.cwd() / "logs"), (Path.cwd() / "examples"),
-              (Path.cwd().parent / "samples")]
-for _sys_log in ("/var/log", "/var/log/nginx", "/var/log/apache2", "/var/log/httpd",
-                 "/usr/local/var/log"):
+_LOG_ROOTS = [UPLOAD_DIR, (Path.cwd() / "logs"), (Path.cwd() / "examples"), (Path.cwd().parent / "samples")]
+for _sys_log in ("/var/log", "/var/log/nginx", "/var/log/apache2", "/var/log/httpd", "/usr/local/var/log"):
     if Path(_sys_log).is_dir():
         _LOG_ROOTS.append(Path(_sys_log))
 for _extra in filter(None, os.environ.get("P2S_LOG_ROOTS", "").split(os.pathsep)):
@@ -144,38 +174,99 @@ def _credentials_ok(user: str, password: str) -> bool:
     return user_ok and pw_ok
 
 
+# --------------------------------------------------------------------------
+# 登录限流
+#
+# 为什么需要：口令是随机生成的强口令，但"只 sleep 0.4 秒"挡不住并发。
+# 登录是 **sync** endpoint → FastAPI 丢到线程池执行（不阻塞事件循环是对的），
+# 但默认线程池只有 40 线程 → 约 40 个并发登录请求就能占满线程池，
+# 形成低成本 DoS；而且失败尝试没有计数，无法识别暴力破解。
+#
+# 策略：按来源 IP 计数，超过阈值后指数退避。进程内计数（本工具是
+# 内网单机工具，不引入外部依赖）。
+# --------------------------------------------------------------------------
+LOGIN_MAX_FAILURES = 8  # 窗口内的失败次数上限
+LOGIN_WINDOW = 300.0  # 计数窗口（秒）
+LOGIN_BACKOFF_BASE = 1.0  # 退避基数（秒），按失败次数递增
+
+_login_failures: dict[str, list[float]] = {}
+_login_lock = threading.Lock()
+
+
+def _prune_login_failures(now: float) -> None:
+    cutoff = now - LOGIN_WINDOW
+    for ip, stamps in list(_login_failures.items()):
+        kept = [t for t in stamps if t >= cutoff]
+        if kept:
+            _login_failures[ip] = kept
+        else:
+            _login_failures.pop(ip, None)
+
+
+def _record_login_failure(ip: str) -> None:
+    now = time.time()
+    with _login_lock:
+        _prune_login_failures(now)
+        _login_failures.setdefault(ip or "unknown", []).append(now)
+
+
+def _clear_login_failures(ip: str) -> None:
+    with _login_lock:
+        _login_failures.pop(ip or "unknown", None)
+
+
+def _login_blocked(ip: str) -> bool:
+    """该来源当前是否应被拒绝（超过失败阈值且仍在退避窗口内）。"""
+    now = time.time()
+    with _login_lock:
+        _prune_login_failures(now)
+        stamps = _login_failures.get(ip or "unknown") or []
+        if len(stamps) < LOGIN_MAX_FAILURES:
+            return False
+        # 指数退避：失败越多，等得越久（上限 30 秒）
+        over = len(stamps) - LOGIN_MAX_FAILURES
+        backoff = min(LOGIN_BACKOFF_BASE * (2**over), 30.0)
+        return (now - stamps[-1]) < backoff
+
+
+def _cookie_secure(request: Request | None = None) -> bool:
+    """会话 Cookie 是否加 ``secure`` 标志。
+
+    HTTPS 部署下必须加（否则会话 ID 明文过网，同网段被动嗅探即可劫持，
+    而会话 TTL 有 12 小时）。内网纯 HTTP 部署时加上 secure 会导致
+    浏览器根本不回传 Cookie —— 所以按实际协议自动判断，并留环境变量开关。
+    """
+    env = os.environ.get("P2S_COOKIE_SECURE", "").lower()
+    if env in ("1", "true", "yes", "on"):
+        return True
+    if env in ("0", "false", "no", "off"):
+        return False
+    if request is not None:
+        try:
+            if request.url.scheme == "https":
+                return True
+            # 反向代理终止 TLS 时，X-Forwarded-Proto 才是真实协议
+            proto = request.headers.get("x-forwarded-proto", "").lower()
+            if proto == "https":
+                return True
+        except Exception:
+            pass
+    return False
+
 
 def _atomic_write(path: Path, text: str) -> None:
     """先写临时文件再 os.replace —— 进程被杀也不会留下半截 JSON。
 
+    实现下沉到 core.atomicfile（jobs.py 复用同一份）。
     临时文件名必须唯一：调度线程和 API 线程会并发写同一个文件，
     共用固定 .tmp 名会互相覆盖，os.replace 有机会把半截内容搬上正，
     读方就会解析失败（曾经表现为「计划列表被清空」）。
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        # Windows 上目标文件正被别的线程/进程打开时 os.replace 会抛 PermissionError，
-        # 读方（调度线程 load_schedules）恰好开着时就会撞上，重试几次即可。
-        for attempt in range(25):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:
-                if attempt == 24:
-                    raise
-                time.sleep(0.02)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    atomic_write(Path(path), text)
 
 
 _SECRET_FILE = DATA_DIR / ".signing-key"
-_secret_cache: Optional[bytes] = None
+_secret_cache: bytes | None = None
 
 
 def signing_secret() -> bytes:
@@ -212,6 +303,31 @@ def signing_secret() -> bytes:
     return _secret_cache
 
 
+def _is_forbidden_webhook_ip(ip: ipaddress._BaseAddress) -> str:
+    """判断该 IP 是否禁止作为 Webhook 目标，返回原因（空串=允许）。
+
+    覆盖的绕过写法（stdlib 的 ipaddress 属性判断有盲区）：
+      · ``0.0.0.0``            → is_loopback / is_link_local 都是 False，
+                                但在 Linux/macOS 上连它就是连本机 loopback；
+      · ``::ffff:127.0.0.1``   → IPv6Address.is_loopback 只比对 ``::1``，
+                                IPv4-mapped 地址会漏过；
+      · ``::ffff:169.254.169.254`` → 同理漏过 is_link_local，
+                                而这正是云厂商元数据服务地址。
+    所以先把 IPv4-mapped IPv6 **归一化**成 IPv4 再判断。
+    """
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return "通知地址不能指向回环地址；确需本机回调请设 P2S_ALLOW_LOOPBACK_WEBHOOK=1"
+    if ip.is_link_local:
+        return "通知地址不能指向链路本地网段（云元数据服务 169.254.0.0/16）"
+    if ip.is_unspecified:
+        return "通知地址不能指向 0.0.0.0（在部分系统上等同于连接本机）"
+    if ip.is_reserved:
+        return "通知地址不能指向保留网段"
+    return ""
+
+
 def validate_webhook_url(url: str) -> None:
     """校验 Webhook 目标，挡住 SSRF 中真正会越权的那部分。
 
@@ -243,16 +359,13 @@ def validate_webhook_url(url: str) -> None:
     allow_loop = os.environ.get("P2S_ALLOW_LOOPBACK_WEBHOOK", "").lower() in ("1", "true", "yes")
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
-        if ip.is_link_local:
-            raise HTTPException(
-                status_code=400,
-                detail="通知地址不能指向链路本地网段（云元数据服务 169.254.0.0/16）",
-            )
-        if ip.is_loopback and not allow_loop:
-            raise HTTPException(
-                status_code=400,
-                detail="通知地址不能指向回环地址；确需本机回调请设 P2S_ALLOW_LOOPBACK_WEBHOOK=1",
-            )
+        reason = _is_forbidden_webhook_ip(ip)
+        if not reason:
+            continue
+        # 回环地址有显式开关，其余一律禁止
+        if ip.is_loopback and allow_loop:
+            continue
+        raise HTTPException(status_code=400, detail=reason)
 
 
 def _asset_store():
@@ -266,7 +379,7 @@ def _asset_store():
         # 原文件保留不删 —— 数据迁移必须可回退。
         try:
             _ASSET_STORE._migrate_from_json()
-        except Exception:          # noqa: BLE001 —— 迁移失败不该阻断启动
+        except Exception:  # noqa: BLE001 —— 迁移失败不该阻断启动
             pass
     return _ASSET_STORE
 
@@ -284,11 +397,27 @@ def _load_assets() -> list[dict]:
 #: 资产里属于「自由文本」的字段：可能承载攻击载荷或敏感回显，落盘前脱敏。
 #: 不能对整个资产对象无差别脱敏 —— redact 会把 40+ 位十六进制当 blob 抹掉，
 #: 而 favicon / asset_fingerprints 正是 SHA256，整体脱敏会直接毁掉指纹。
-_ASSET_TEXT_KEYS = frozenset({
-    "note", "evidence", "errors", "remediation", "banner", "title",
-    "cmdline", "command", "message", "detail", "raw", "snippet", "sample",
-    "reason", "description", "path", "value",
-})
+_ASSET_TEXT_KEYS = frozenset(
+    {
+        "note",
+        "evidence",
+        "errors",
+        "remediation",
+        "banner",
+        "title",
+        "cmdline",
+        "command",
+        "message",
+        "detail",
+        "raw",
+        "snippet",
+        "sample",
+        "reason",
+        "description",
+        "path",
+        "value",
+    }
+)
 
 
 def _redact_asset_text(obj):
@@ -303,8 +432,7 @@ def _redact_asset_text(obj):
                     out[k] = redact(v)
                     continue
                 if isinstance(v, list):
-                    out[k] = [redact(x) if isinstance(x, str) else _redact_asset_text(x)
-                              for x in v]
+                    out[k] = [redact(x) if isinstance(x, str) else _redact_asset_text(x) for x in v]
                     continue
             out[k] = _redact_asset_text(v)
         return out
@@ -377,7 +505,7 @@ def _resolve_log_path(raw: str) -> Path:
         raise HTTPException(
             status_code=403,
             detail=f"该文件不像日志（后缀 {p.suffix or '无'}）。允许的后缀："
-                   + "、".join(sorted(_LOG_SUFFIXES)),
+            + "、".join(sorted(_LOG_SUFFIXES)),
         )
     size = p.stat().st_size
     if size > MAX_LOG_BYTES:
@@ -393,6 +521,45 @@ def _csv_cell(value: Any) -> str:
     if any(ch in s for ch in (",", '"', "\n", "\r")):
         s = '"' + s.replace('"', '""') + '"'
     return s
+
+
+# --------------------------------------------------------------------------
+# 扫描报告路径校验（防路径穿越）
+#
+# 扫描 ID 与报告格式都会拼进文件路径：``SCANS_DIR / f"{scan_id}.{fmt}"``。
+# 两者原本**零校验**，而 Starlette 的 path convertor 正则是 ``[^/]+`` ——
+# 反斜杠不在排除集里，uvicorn 又在路由前做 unquote，于是 ``%5C`` 会变成
+# ``\``；pathlib 不归一化 ``..``。三者叠加即可读到 SCANS_DIR 之外的文件
+# （已实测：GET /api/scans/..%5Coutside/data 返回 200 与目录外文件内容）。
+#
+# 这里用白名单而不是"逐个排除 .."，白名单不会因为新写法而失效。
+# --------------------------------------------------------------------------
+
+#: 扫描 ID 的合法形状：字母数字、点、下划线、连字符（如 "discover-4e62ea0744"）
+_SCAN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
+
+#: 允许的报告格式
+_SCAN_FORMATS: frozenset[str] = frozenset({"md", "html", "json", "txt"})
+
+
+def _validate_scan_ref(scan_id: str, fmt: str | None = None) -> tuple[str, str]:
+    """校验扫描 ID 与报告格式，返回 (scan_id, fmt)。
+
+    任何不满足白名单的输入一律拒绝 —— 扫描 ID 由服务端生成
+    （``{kind}-{uuid4().hex[:10]}``），用户不需要提供任何路径成分。
+    """
+    sid = (scan_id or "").strip()
+    if not _SCAN_ID_RE.match(sid) or ".." in sid:
+        raise HTTPException(status_code=400, detail="非法的扫描 ID")
+    if fmt is None:
+        return sid, "json"
+    f = (fmt or "").strip().lower()
+    if f not in _SCAN_FORMATS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的格式，仅支持 {' / '.join(sorted(_SCAN_FORMATS))}",
+        )
+    return sid, f
 
 
 def _csv_response(rows: list[list[Any]], filename: str) -> Response:
@@ -473,9 +640,7 @@ def _diff_asset(old: dict | None, new: dict) -> dict | None:
     if old is None:
         return {"kind": "new", "fields": {}}
     diffs = {
-        k: [old.get(k), new.get(k)]
-        for k in _CHANGE_FIELDS
-        if (old.get(k) or None) != (new.get(k) or None)
+        k: [old.get(k), new.get(k)] for k in _CHANGE_FIELDS if (old.get(k) or None) != (new.get(k) or None)
     }
     return {"kind": "changed", "fields": diffs} if diffs else None
 
@@ -483,8 +648,16 @@ def _diff_asset(old: dict | None, new: dict) -> dict | None:
 #: 产品级证据（能确定型号/厂商）；其余属于服务级或推断
 
 
-_SCAN_SUMMARY_KEYS = ("scan_id", "kind", "risk", "started_at", "finished_at",
-                      "target_count", "severity_counts", "changes")
+_SCAN_SUMMARY_KEYS = (
+    "scan_id",
+    "kind",
+    "risk",
+    "started_at",
+    "finished_at",
+    "target_count",
+    "severity_counts",
+    "changes",
+)
 
 
 def _scan_target_label(d: dict) -> str:
@@ -514,13 +687,15 @@ def _scan_dedupe_key(d: dict) -> str:
     刻意不含时间与 scan_id —— 否则同一份日志反复分析会堆出 N 条一样的记录。
     """
     sev = d.get("severity_counts") or {}
-    return "|".join([
-        str(d.get("kind")),
-        _scan_target_label(d),
-        ",".join(f"{k}:{sev.get(k, 0)}" for k in sorted(sev)),
-        str(len(d.get("findings") or [])),
-        str(d.get("target_count") or 0),
-    ])
+    return "|".join(
+        [
+            str(d.get("kind")),
+            _scan_target_label(d),
+            ",".join(f"{k}:{sev.get(k, 0)}" for k in sorted(sev)),
+            str(len(d.get("findings") or [])),
+            str(d.get("target_count") or 0),
+        ]
+    )
 
 
 def _scan_summary(d: dict) -> dict:
@@ -597,6 +772,9 @@ __all__ = [
     "UPLOAD_DIR",
     "_ADMIN_PW_ENV",
     "_CHANGE_FIELDS",
+    "_clear_login_failures",
+    "_cookie_secure",
+    "_login_blocked",
     "_LOG_ROOTS",
     "_LOG_SUFFIXES",
     "_SCAN_CACHE",
@@ -604,6 +782,7 @@ __all__ = [
     "_UNAUTH_OK",
     "_asset_from_profile",
     "_atomic_write",
+    "agent_token_for",
     "signing_secret",
     "validate_webhook_url",
     "_credentials_ok",
@@ -618,6 +797,7 @@ __all__ = [
     "_new_scan",
     "_password_ok",
     "_persist",
+    "_record_login_failure",
     "_resolve_log_path",
     "_save_assets",
     "_upsert_asset",
@@ -629,4 +809,5 @@ __all__ = [
     "_session_valid",
     "_sessions",
     "_sessions_lock",
+    "_validate_scan_ref",
 ]

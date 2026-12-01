@@ -14,38 +14,29 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from ..core import agentkit
-from ..core.versions import classify
+from ..core import agentkit, settings
+from ..core.versions import Verdict, apply_patch_flag, classify, parse_patch_flag
 from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩盖未定义名
     AGENT_TOKEN,
     _diff_asset,
+    _get_asset,
     _load_assets,
     _lock,
     _new_scan,
     _persist,
     _save_assets,
+    agent_token_for,
 )
 
 router = APIRouter()
 
-_EXPECTED_SETTINGS = {
-    "session.upload_progress.enabled": "0",
-    "fatal_error_backtraces": "0",
-    "memory_limit": "-1",
-    "post_max_size": "8M",
-}
+#: 期望值统一来自 core.settings（上游是规则库 rulebook），不再在 Agent 侧另写一份。
+_EXPECTED_SETTINGS = settings.EXPECTED_SETTINGS
 
 
 def _setting_ok(name: str, actual: str) -> bool:
-    a = (actual or "").strip()
-    exp = _EXPECTED_SETTINGS.get(name)
-    if exp is None:
-        return True
-    if name == "post_max_size":
-        return a.upper() in {"8M", "32M"}
-    if name == "memory_limit":
-        return a in {"-1", "0"}
-    return a.lower() == exp.lower()
+    """判定口径统一在 core.settings，避免 Agent 侧与取证侧出现两套标准。"""
+    return settings.setting_ok(name, actual)
 
 
 def _normalize_host_report(rep: dict) -> dict:
@@ -65,6 +56,32 @@ def _normalize_host_report(rep: dict) -> dict:
             i["needs_action"] = v.needs_action
             i["fixed_release"] = v.fixed_release
             i["reason"] = v.reason
+
+        # 运行时补丁标志：**版本号是声明，标记是证据**。
+        # 采集脚本一直在采这个字段（patch_flag），但服务端此前完全没用它，
+        # 于是：发行版回移补丁（版本号没升）→ 误报；
+        #       版本号被改成已修复但实际没打补丁 → 漏报。
+        # 判定逻辑与 hostcheck 共用 versions.apply_patch_flag，口径只有一处。
+        raw_flag = i.get("patch_flag")
+        if raw_flag is not None and str(raw_flag).strip() != "":
+            flag = parse_patch_flag(str(raw_flag))
+            if flag is not None:
+                merged = apply_patch_flag(
+                    Verdict(
+                        version=str(i.get("version") or ""),
+                        status=str(i.get("verdict_status") or "unknown"),
+                        branch=None,
+                        fixed_release=i.get("fixed_release"),
+                        confidence=0.95,
+                        reason=str(i.get("reason") or ""),
+                    ),
+                    flag,
+                )
+                i["verdict_status"] = merged.status
+                i["needs_action"] = merged.needs_action
+                i["reason"] = merged.reason
+                i["patch_flag_detected"] = flag
+
         # 包 changelog 命中 = 发行版已回移补丁，比版本号更可信
         if changelog_hit:
             i["needs_action"] = False
@@ -92,21 +109,8 @@ def _normalize_host_report(rep: dict) -> dict:
 
 
 #: 每个配置项的整改动作（给客户看的可执行建议，不是复述问题）
-_SETTING_ADVICE = {
-    "session.upload_progress.enabled":
-        "在 php.ini 设 session.upload_progress.enabled=0 并重启 php-fpm / apache。"
-        "这是两条 CVE 共用的主触发点（rfc1867 上传进度处理器在 SAPI 启动阶段就执行，"
-        "**不依赖应用是否调用 session_start()**）；最快的临时缓解是在 WAF/反代里"
-        "直接拦截 multipart 请求体中的 PHP_SESSION_UPLOAD_PROGRESS 字样。"
-        "注意：关闭它只是减少攻击面，"
-        "CVE-2026-109618 的 OOM 路径位于 Zend 引擎核心，**唯一完整修复是升级 PHP 到修复版本**",
-    "fatal_error_backtraces":
-        "在 php.ini 设 fatal_error_backtraces=0（PHP 8.5 起可用），改完重启 php-fpm / apache",
-    "memory_limit":
-        "在 php.ini 设 memory_limit=-1（不限制），改完重启 php-fpm / apache",
-    "post_max_size":
-        "在 php.ini 设 post_max_size=8M 或 32M（与业务匹配），改完重启 php-fpm / apache",
-}
+#: 统一引用 core.settings.SETTING_ADVICE，保证与取证侧、规则库口径一致。
+_SETTING_ADVICE = settings.SETTING_ADVICE
 
 
 def _host_evidence(rep: dict, exposure: str) -> list[str]:
@@ -121,7 +125,9 @@ def _host_evidence(rep: dict, exposure: str) -> list[str]:
         ev.append(f"包 changelog 命中 CVE：{rep['php_changelog_hit']}")
     for s in rep.get("settings") or []:
         if s.get("ok") is False:
-            ev.append(f"生效配置不达标：{s.get('name')} = {s.get('actual') or '空'}（建议 {s.get('expected')}）")
+            ev.append(
+                f"生效配置不达标：{s.get('name')} = {s.get('actual') or '空'}（建议 {s.get('expected')}）"
+            )
     arts = _strip_self_artifacts(rep.get("artifacts") or [])
     rep["artifacts"] = arts
     if arts:
@@ -158,7 +164,9 @@ def _remediation(rep: dict, exposure: str) -> list[str]:
                 out.append(f"{name} 当前为 {s.get('actual') or '空'}（建议 {s.get('expected')}）：{advice}")
 
     if rep.get("php_changelog_hit"):
-        out.append("该主机的发行版 changelog 已包含 CVE 修复记录，升级前请勿降级到更低版本；若分支已 EOL，可参考社区回补补丁 https://github.com/Anton-Barinov/php2shell-patches")
+        out.append(
+            "该主机的发行版 changelog 已包含 CVE 修复记录，升级前请勿降级到更低版本；若分支已 EOL，可参考社区回补补丁 https://github.com/Anton-Barinov/php2shell-patches"
+        )
 
     return out
 
@@ -199,66 +207,79 @@ def _ingest_host_report(rep: dict, host: str, *, source: str = "agent") -> dict:
     now = datetime.now().isoformat(timespec="seconds")
 
     installs = rep.get("installs") or []
-    risk = "critical" if exposure == "exposed" else ("low" if exposure in ("patched", "not_php") else "medium")
+    risk = (
+        "critical" if exposure == "exposed" else ("low" if exposure in ("patched", "not_php") else "medium")
+    )
 
     with _lock:
         assets = _load_assets()
         by_host = {a["host"]: a for a in assets}
         old = by_host.get(host) or {}
-        rec = dict(old) if old else {
-            "id": uuid.uuid4().hex[:12],
-            "host": host,
-            "group": "default",
-            "owner": "",
-            "note": "",
-            "first_seen": now,
-            "device_label": "主机（本地取证）",
-            "device_type": "host",
-            "product": rep.get("platform") or "",
-            "vendor": "",
-        }
-        rec.update({
-            "alive": True,
-            "php_present": php_present,
-            "php_version": next((str(i.get("version")) for i in installs if i.get("version")), None),
-            "sapi": next((i.get("sapi") for i in installs if i.get("sapi")), None) or rec.get("sapi"),
-            "exposure": exposure,
-            "risk": risk,
-            "confidence": 0.95,          # 本地取证置信度高于任何远程推断
-            "product_source": "host",
-            "vendor_source": rec.get("vendor_source") or "host",
-            "evidence_level": "host",
-            "host_verified": True,
-            "host_reason": reason,
-            # 配置风险单独成列，便于总览统计与台账筛选（不再埋在 host_report 里）
-            "host_issues": [
-                {"name": s.get("name"), "actual": s.get("actual"),
-                 "expected": s.get("expected"), "note": s.get("note") or ""}
-                for s in (rep.get("settings") or []) if s.get("ok") is False
-            ],
-            "remediation": _remediation(rep, exposure),
-            # 证据必须可追溯：本地结论也要能点开看到"凭什么这么判"
-            "evidence": _host_evidence(rep, exposure),
-            "host_report": {
-                "hostname": rep.get("hostname"),
-                "platform": rep.get("platform"),
-                "checked_at": rep.get("checked_at"),
-                "risk": rep.get("risk"),
-                "php_bin": rep.get("php_bin") or "",
-                "ini_path": rep.get("ini_path") or "",
-                "ini_sha256": rep.get("ini_sha256") or "",
-                "ini_candidates": [p for p in str(rep.get("ini_candidates_raw") or "").split() if p],
-                "ini_files": _parse_ini_files(rep.get("ini_files_raw") or ""),
-                "pool_overrides": _parse_pool_overrides(rep.get("pool_overrides_raw") or ""),
-                "installs": installs,
-                "settings": rep.get("settings") or [],
-                "artifacts": (rep.get("artifacts") or [])[:50],
-                "processes": (rep.get("processes") or [])[:30],
-                "errors": rep.get("errors") or [],
-            },
-            "last_checked": now,
-            "source": source,
-        })
+        rec = (
+            dict(old)
+            if old
+            else {
+                "id": uuid.uuid4().hex[:12],
+                "host": host,
+                "group": "default",
+                "owner": "",
+                "note": "",
+                "first_seen": now,
+                "device_label": "主机（本地取证）",
+                "device_type": "host",
+                "product": rep.get("platform") or "",
+                "vendor": "",
+            }
+        )
+        rec.update(
+            {
+                "alive": True,
+                "php_present": php_present,
+                "php_version": next((str(i.get("version")) for i in installs if i.get("version")), None),
+                "sapi": next((i.get("sapi") for i in installs if i.get("sapi")), None) or rec.get("sapi"),
+                "exposure": exposure,
+                "risk": risk,
+                "confidence": 0.95,  # 本地取证置信度高于任何远程推断
+                "product_source": "host",
+                "vendor_source": rec.get("vendor_source") or "host",
+                "evidence_level": "host",
+                "host_verified": True,
+                "host_reason": reason,
+                # 配置风险单独成列，便于总览统计与台账筛选（不再埋在 host_report 里）
+                "host_issues": [
+                    {
+                        "name": s.get("name"),
+                        "actual": s.get("actual"),
+                        "expected": s.get("expected"),
+                        "note": s.get("note") or "",
+                    }
+                    for s in (rep.get("settings") or [])
+                    if s.get("ok") is False
+                ],
+                "remediation": _remediation(rep, exposure),
+                # 证据必须可追溯：本地结论也要能点开看到"凭什么这么判"
+                "evidence": _host_evidence(rep, exposure),
+                "host_report": {
+                    "hostname": rep.get("hostname"),
+                    "platform": rep.get("platform"),
+                    "checked_at": rep.get("checked_at"),
+                    "risk": rep.get("risk"),
+                    "php_bin": rep.get("php_bin") or "",
+                    "ini_path": rep.get("ini_path") or "",
+                    "ini_sha256": rep.get("ini_sha256") or "",
+                    "ini_candidates": [p for p in str(rep.get("ini_candidates_raw") or "").split() if p],
+                    "ini_files": _parse_ini_files(rep.get("ini_files_raw") or ""),
+                    "pool_overrides": _parse_pool_overrides(rep.get("pool_overrides_raw") or ""),
+                    "installs": installs,
+                    "settings": rep.get("settings") or [],
+                    "artifacts": (rep.get("artifacts") or [])[:50],
+                    "processes": (rep.get("processes") or [])[:30],
+                    "errors": rep.get("errors") or [],
+                },
+                "last_checked": now,
+                "source": source,
+            }
+        )
         diff = _diff_asset(old or None, rec)
         if diff:
             rec["change"] = {"at": now, **diff}
@@ -275,20 +296,67 @@ def _ingest_host_report(rep: dict, host: str, *, source: str = "agent") -> dict:
     if diff:
         res.changes = [{"host": host, "at": now, **diff}]
     for a in rep.get("artifacts", []):
-        res.findings.append({
-            "rule_id": "P2S-HOST-001",
-            "rule_name": f"主机侧痕迹: {a.get('kind')}",
-            "severity": a.get("severity", "medium"),
-            "dimension": "host",
-            "cves": list(("CVE-2026-109618", "CVE-2026-109619")),
-            "ts": rep.get("checked_at"),
-            "ip": host,
-            "uri": a.get("path"),
-            "evidence": a.get("detail"),
-        })
+        res.findings.append(
+            {
+                "rule_id": "P2S-HOST-001",
+                "rule_name": f"主机侧痕迹: {a.get('kind')}",
+                "severity": a.get("severity", "medium"),
+                "dimension": "host",
+                "cves": list(("CVE-2026-109618", "CVE-2026-109619")),
+                "ts": rep.get("checked_at"),
+                "ip": host,
+                "uri": a.get("path"),
+                "evidence": a.get("detail"),
+            }
+        )
     _persist(res)
-    return {"ok": True, "scan_id": res.scan_id, "host": host, "exposure": exposure,
-            "reason": reason, "asset": rec}
+    return {
+        "ok": True,
+        "scan_id": res.scan_id,
+        "host": host,
+        "exposure": exposure,
+        "reason": reason,
+        "asset": rec,
+    }
+
+
+def _same_host_proof(claimed_ip: str, source_ip: str, hostname: str) -> bool:
+    """本次上报能否证明"说的就是 claimed_ip 这台主机"。
+
+    可接受的证明：
+      · 请求来源 IP 就是 claimed_ip（Agent 从本机直连控制台）；
+      · 来源不可得（反向代理 / 测试客户端），但自报的 hostname 与台账里
+        该资产的 hostname 一致（能对上号）。
+
+    两者都不成立 → 来源不可证 → 不得改写既有资产。
+    """
+    if source_ip and source_ip == claimed_ip:
+        return True
+    if not source_ip and hostname:
+        existing = _get_asset(claimed_ip)
+        if existing and str(existing.get("hostname") or "") == hostname:
+            return True
+    return False
+
+
+def _agent_token_ok(token: str, host: str) -> bool:
+    """校验 Agent 上报令牌。
+
+    · 配置了**按主机绑定**的令牌（P2S_AGENT_TOKEN 为 JSON 映射）时，
+      该主机必须出示自己的令牌（用全局令牌上报到绑定主机也算通过 ——
+      便于一台主机同时用全局令牌与专属令牌两种方式接入）。
+    · 未配置绑定时，退回全局令牌比较。
+
+    比较一律用 ``hmac.compare_digest``（常量时间），避免时序侧信道。
+    """
+    if not token:
+        return False
+    if hmac.compare_digest(token, AGENT_TOKEN):
+        return True
+    bound = agent_token_for(host)
+    if bound and bound != AGENT_TOKEN and hmac.compare_digest(token, bound):
+        return True
+    return False
 
 
 @router.post("/api/agent/report")
@@ -304,8 +372,8 @@ async def api_agent_report(request: Request) -> dict:
     以前只认后者，导致脚本上报被 Pydantic 丢成空报告（真机联调才暴露）。
     """
     token = request.headers.get("x-p2s-token", "")
-    if not hmac.compare_digest(token, AGENT_TOKEN):
-        raise HTTPException(status_code=401, detail="缺少或错误的 X-P2S-Token")
+    if not token:
+        raise HTTPException(status_code=401, detail="缺少 X-P2S-Token")
 
     raw_body = await request.body()
     if len(raw_body) > 2 * 1024 * 1024:
@@ -331,32 +399,70 @@ async def api_agent_report(request: Request) -> dict:
     # 只有**看起来是 IP** 的来源地址才能当资产主键；否则退回 hostname，
     # 避免把测试客户端名（如 "testclient"）或代理名写进台账。
     import ipaddress as _ipmod
+
     try:
         _ipmod.ip_address(client_ip)
         _client_is_ip = True
     except ValueError:
         _client_is_ip = False
-    host = _ip or (client_ip if _client_is_ip and client_ip not in ("127.0.0.1", "::1") else _name)
+    source_ip = client_ip if (_client_is_ip and client_ip not in ("127.0.0.1", "::1")) else ""
+
+    # 客户端自报的 ip **不得**用来覆盖一个已存在、且来源不同的资产。
+    # 否则任何持有令牌的一方都能伪造任意主机的取证结论（台账投毒）：
+    # 上报 {"ip": "10.0.0.5", "installs": [{"version": "8.2.35"}]} 就能把
+    # 一台真实受影响的主机改成"已修复"，并附上伪造的 confidence 0.95 证据。
+    #
+    # 注意：判定**不能**依赖"来源 IP 与自报 IP 不一致"这个前提 ——
+    # 来源 IP 可能拿不到（反向代理后是代理地址、TestClient 是 "testclient"），
+    # 那种情况下若直接信任自报 IP，防护就等于没有。
+    #
+    # 规则：自报 ip 若**已存在**于台账，而本次上报的来源无法证明就是这台主机，
+    #       则拒绝改写它 —— 改为写入以来源/hostname 为键的新记录。
+    #       即"只有能自证来源的上报才能覆盖既有资产"。
+    claimed_ip = _ip
+    host = _ip or source_ip or _name
+    if claimed_ip:
+        existing = _get_asset(claimed_ip)
+        if existing is not None and not _same_host_proof(claimed_ip, source_ip, _name):
+            # 来源无法自证是这台主机 → 不得覆盖既有资产
+            host = source_ip or _name or claimed_ip
+            if host == claimed_ip:
+                # 连备用键都没有 → 明确拒绝，而不是默默改写别人的资产
+                raise HTTPException(
+                    status_code=409,
+                    detail="该主机标识已存在，且本次上报无法证明来源，拒绝覆盖既有记录",
+                )
     if not host:
         raise HTTPException(status_code=400, detail="缺少主机标识（hostname / ip）")
+
+    # 令牌校验放在确定主机之后：若配置了**按主机绑定**的令牌，
+    # 这里能校验"这台主机是否持有自己的令牌"，从而让令牌可单独吊销、
+    # 单张令牌泄漏也只影响一台机器。
+    if not _agent_token_ok(token, host):
+        raise HTTPException(status_code=401, detail="缺少或错误的 X-P2S-Token")
+
     _normalize_host_report(data)
     _merge_hostname_alias(_name, host)
     return _ingest_host_report(data, host, source="agent")
 
 
 @router.get("/api/agent/download")
-def api_agent_download(request: Request, os: str = "linux", base: str = "") -> Response:
+def api_agent_download(request: Request, os: str = "linux", base: str = "", host: str = "") -> Response:
     """下载可直接运行的采集脚本，平台地址与令牌已注入。
 
     客户在业务主机上执行后自动上报，无需安装 Python、无需改配置。
+
+    ``host`` 可指定要绑定的主机名 / IP：若配置了按主机绑定的令牌，
+    则注入该主机专属令牌（可单独吊销），否则注入全局令牌。
     """
     if os not in agentkit.KINDS:
         raise HTTPException(status_code=400, detail="仅支持 os=linux 或 os=windows")
     meta = agentkit.KINDS[os]
     # 默认用当前访问地址；反向代理场景可用 ?base=https://p2s.corp.local 覆盖
     host_url = (base or str(request.base_url)).rstrip("/")
+    token = agent_token_for(host) if host else AGENT_TOKEN
     try:
-        text = agentkit.render(os, host_url, AGENT_TOKEN)
+        text = agentkit.render(os, host_url, token)
     except ValueError as exc:
         # base 是用户可控参数，且会被拼进要在生产主机上执行的脚本，
         # 非法输入必须拒绝生成，不能生成一份带注入的脚本让运维去跑。
@@ -375,11 +481,16 @@ def api_agent_kits(request: Request) -> dict:
     return {
         "base_url": base,
         "kits": [
-            {"os": k, "label": v["label"], "filename": v["filename"],
-             "url": f"{base}/api/agent/download?os={k}"}
+            {
+                "os": k,
+                "label": v["label"],
+                "filename": v["filename"],
+                "url": f"{base}/api/agent/download?os={k}",
+            }
             for k, v in agentkit.KINDS.items()
         ],
     }
+
 
 def _merge_hostname_alias(hostname: str, ip: str) -> None:
     """把按 hostname 建的旧档案合并进 IP 档案（保留 id / first_seen / 处置状态）。"""
@@ -401,12 +512,14 @@ def _merge_hostname_alias(hostname: str, ip: str) -> None:
         for key in ("remediation_status", "owner", "ignored_reason", "remediation_updated_at"):
             if alias.get(key) and not target.get(key):
                 target[key] = alias[key]
-        if alias.get("first_seen") and (not target.get("first_seen")
-                                        or alias["first_seen"] < target["first_seen"]):
+        if alias.get("first_seen") and (
+            not target.get("first_seen") or alias["first_seen"] < target["first_seen"]
+        ):
             target["first_seen"] = alias["first_seen"]
         target["hostname"] = hostname
         assets = [a for a in assets if a.get("host") != hostname]
         _save_assets(assets)
+
 
 #: Agent 自身产物：不能当成"可疑文件"上报（否则每台机器都会带一条噪声告警）
 _SELF_ARTIFACT_HINTS = ("p2s-agent", "p2s_agent", "p2s-agentkit", "run_agent.sh")
@@ -420,6 +533,7 @@ def _strip_self_artifacts(arts: list) -> list:
             continue
         out.append(a)
     return out
+
 
 @router.post("/api/agent/import")
 async def api_agent_import(payload: dict) -> dict:
@@ -443,6 +557,7 @@ async def api_agent_import(payload: dict) -> dict:
     _merge_hostname_alias(str(rep.get("hostname") or ""), str(rep.get("ip") or ""))
     res = _ingest_host_report(rep, name, source="agent-offline")
     return {"ok": True, **{k: res.get(k) for k in ("scan_id", "host", "exposure", "reason")}}
+
 
 def _parse_ini_files(raw: str) -> list[dict]:
     """把 "路径|k=v;k=v;" 的多行串解析成结构化列表。"""
@@ -470,8 +585,12 @@ def _parse_pool_overrides(raw: str) -> list[dict]:
     """
     import re as _re
 
-    keys = ("session.upload_progress.enabled", "session.use_only_cookies",
-            "session.use_strict_mode", "display_errors")
+    keys = (
+        "session.upload_progress.enabled",
+        "session.use_only_cookies",
+        "session.use_strict_mode",
+        "display_errors",
+    )
     out: list[dict] = []
     pat = _re.compile(r"php_(?:admin_)?value\[([^\]]+)\]\s*=\s*(.+)$")
     for line in str(raw or "").splitlines():
@@ -479,7 +598,7 @@ def _parse_pool_overrides(raw: str) -> list[dict]:
         if not line or ":" not in line:
             continue
         path, _, rest = line.partition(":")
-        if rest.lstrip().startswith(";"):   # 注释掉的默认配置不算覆盖
+        if rest.lstrip().startswith(";"):  # 注释掉的默认配置不算覆盖
             continue
         m = pat.search(rest)
         if not m:

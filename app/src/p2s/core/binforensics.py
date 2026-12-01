@@ -16,12 +16,11 @@ from __future__ import annotations
 
 import json
 import struct
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 #: 本 CVE 的修复发布日（UTC）。早于此时间构建的工件必然不含修复。
-FIX_RELEASE_DATE = datetime(2026, 10, 21, tzinfo=timezone.utc)
+FIX_RELEASE_DATE = datetime(2026, 10, 21, tzinfo=UTC)
 
 #: 读取上限：ELF 的 note/comment 段通常在文件前部
 MAX_READ = 4 * 1024 * 1024
@@ -43,7 +42,7 @@ def is_elf(data: bytes) -> bool:
     return data[:4] == b"\x7fELF"
 
 
-def pe_build_time(data: bytes) -> Optional[datetime]:
+def pe_build_time(data: bytes) -> datetime | None:
     """PE 头里的 TimeDateStamp：链接器写入的编译时间（UTC）。"""
     if not is_pe(data):
         return None
@@ -54,12 +53,12 @@ def pe_build_time(data: bytes) -> Optional[datetime]:
         ts = struct.unpack_from("<I", data, off + 8)[0]
         if ts <= 0:
             return None
-        return datetime.fromtimestamp(ts, tz=timezone.utc)
+        return datetime.fromtimestamp(ts, tz=UTC)
     except struct.error:
         return None
 
 
-def elf_build_id(data: bytes) -> Optional[str]:
+def elf_build_id(data: bytes) -> str | None:
     """解析 ELF 的 .note.gnu.build-id（GNU build-id），用于跨主机同版本比对。"""
     if not is_elf(data):
         return None
@@ -100,7 +99,7 @@ def elf_build_id(data: bytes) -> Optional[str]:
     return _note_from_program_headers(data) or _note_by_raw_scan(data)
 
 
-def elf_comment(data: bytes) -> Optional[str]:
+def elf_comment(data: bytes) -> str | None:
     """从 .comment 段取编译器标识（GCC/clang 版本），strip 后通常仍保留。"""
     if not is_elf(data):
         return None
@@ -141,14 +140,14 @@ def probe_binary(path: str | Path) -> dict:
     return out
 
 
-def built_before_fix(build_time: Optional[str]) -> Optional[bool]:
+def built_before_fix(build_time: str | None) -> bool | None:
     """构建时间早于修复发布日 → True（**一定未修复**）；晚于 → False；无信息 → None。"""
     if not build_time:
         return None
     try:
         bt = datetime.fromisoformat(build_time)
         if bt.tzinfo is None:
-            bt = bt.replace(tzinfo=timezone.utc)
+            bt = bt.replace(tzinfo=UTC)
     except ValueError:
         return None
     return bt < FIX_RELEASE_DATE
@@ -188,7 +187,7 @@ def match_markers(data: bytes, markers: list[dict]) -> list[dict]:
     return hits
 
 
-def verdict(version: Optional[str], build_time: Optional[str],
+def verdict(version: str | None, build_time: str | None,
             changelog_hit: bool, marker_hits: list[dict]) -> tuple[str, str]:
     """把二进制证据与版本/changelog 合成结论（供 hostcheck 使用）。
 

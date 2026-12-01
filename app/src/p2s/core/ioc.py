@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
-from typing import Optional
 
 #: 攻击者基础设施（IP）
 IOC_IPS: tuple[str, ...] = (
@@ -151,13 +150,13 @@ class IocLibrary:
                 out.append(IocMatch("sha256", h, "critical", "TU Delft", f"{desc} | {context}"))
         return out
 
-    def match_hash(self, digest: str) -> Optional[IocMatch]:
+    def match_hash(self, digest: str) -> IocMatch | None:
         d = (digest or "").lower()
         if d in self.hashes:
             return IocMatch("sha256", d, "critical", "TU Delft", self.hashes[d])
         return None
 
-    def match_user_agent(self, ua: str) -> Optional[IocMatch]:
+    def match_user_agent(self, ua: str) -> IocMatch | None:
         low = (ua or "").lower()
         for pat in self.user_agents:
             if pat.lower() in low:

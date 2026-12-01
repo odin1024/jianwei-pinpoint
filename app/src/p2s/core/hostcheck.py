@@ -7,6 +7,7 @@
 
 所有操作均为只读。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -21,26 +22,36 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
-from . import binforensics
+from . import binforensics, patchmarkers, settings
 from .ioc import IocLibrary, scan_webshell
-from .versions import classify
+from .versions import Verdict, apply_patch_flag, classify, parse_patch_flag
+from .versions import needs_action as versions_needs_action
 
 IS_WINDOWS = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
 
 #: 关键配置项的期望值与说明
+#: 期望值统一来自 core.settings（其上游是规则库 rulebook），
+#: 避免"规则库说 128M、取证说 -1"这种工具内部互相矛盾。
 KEY_SETTINGS: tuple[tuple[str, str, str], ...] = (
-    ("session.upload_progress.enabled", "0",
-     "上传进度功能：php2shell 主攻击链的生产者，必须关闭"),
-    ("fatal_error_backtraces", "0",
-     "PHP 8.5 致命错误回溯：已确认 RCE 链路的生产者，应关闭"),
-    ("memory_limit", "-1",
-     "OOM 攻击面：建议 -1（由 php_admin_value 保证不可被应用覆盖）"),
-    ("post_max_size", "8M",
-     "建议收紧：无需上传 8M，需要上传 32M"),
+    (
+        "session.upload_progress.enabled",
+        settings.EXPECTED_SETTINGS["session.upload_progress.enabled"],
+        "上传进度功能：php2shell 主攻击链的生产者，必须关闭",
+    ),
+    (
+        "fatal_error_backtraces",
+        settings.EXPECTED_SETTINGS["fatal_error_backtraces"],
+        "PHP 8.5 致命错误回溯：已确认 RCE 链路的生产者，应关闭",
+    ),
+    (
+        "memory_limit",
+        settings.EXPECTED_SETTINGS["memory_limit"],
+        "OOM 攻击面：设**有限**值（建议 128M，按业务测算）；设为 -1 会让 OOM 攻击更快、更彻底",
+    ),
+    ("post_max_size", settings.EXPECTED_SETTINGS["post_max_size"], "建议收紧：无需上传 8M，需要上传 32M"),
 )
 
 #: 值得留意的配置文件来源（实际生效值 = 这些文件里最"靠后"的决定者）
@@ -71,11 +82,11 @@ class PhpInstall:
     """一个 PHP 安装点。"""
 
     path: str
-    version: Optional[str] = None
-    sapi: Optional[str] = None
-    configured_path: Optional[str] = None
+    version: str | None = None
+    sapi: str | None = None
+    configured_path: str | None = None
     is_default: bool = False
-    verdict_status: Optional[str] = None
+    verdict_status: str | None = None
     needs_action: bool = False
     reason: str = ""
 
@@ -88,7 +99,7 @@ class SettingCheck:
     """一个配置项的核查结果。"""
 
     name: str
-    actual: Optional[str]
+    actual: str | None
     expected: str
     ok: bool
     note: str
@@ -105,7 +116,7 @@ class SuspiciousArtifact:
     path: str
     detail: str
     severity: str
-    sha256: Optional[str] = None
+    sha256: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -156,16 +167,16 @@ class HostReport:
 # PHP 安装点清点
 # --------------------------------------------------------------------------
 
+
 def _run(cmd: list[str], timeout: float = 12.0) -> tuple[int, str]:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                              errors="replace")
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, errors="replace")
         return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
     except Exception as exc:  # noqa: BLE001
         return -1, f"{type(exc).__name__}: {exc}"
 
 
-def _php_version(exe: str) -> Optional[str]:
+def _php_version(exe: str) -> str | None:
     rc, out = _run([exe, "-r", "echo PHP_VERSION;"])
     if rc == 0:
         v = out.strip().splitlines()
@@ -176,12 +187,12 @@ def _php_version(exe: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def _php_sapi(exe: str) -> Optional[str]:
+def _php_sapi(exe: str) -> str | None:
     rc, out = _run([exe, "-r", "echo PHP_SAPI;"])
     return out.strip() if rc == 0 and out.strip() else None
 
 
-def _php_ini(exe: str) -> Optional[str]:
+def _php_ini(exe: str) -> str | None:
     rc, out = _run([exe, "-i"])
     m = re.search(r"Loaded Configuration File => (.+)", out)
     return m.group(1).strip() if m and m.group(1).strip() else None
@@ -199,8 +210,14 @@ def _candidate_php_paths() -> list[str]:
     # 2) 平台常见目录
     if IS_WINDOWS:
         roots = [
-            r"C:\php", r"C:\xampp\php", r"C:\laragon\bin\php", r"C:\wamp64\bin\php",
-            r"C:\Program Files\PHP", r"C:\tools\php", r"C:\php8", r"C:\php7",
+            r"C:\php",
+            r"C:\xampp\php",
+            r"C:\laragon\bin\php",
+            r"C:\wamp64\bin\php",
+            r"C:\Program Files\PHP",
+            r"C:\tools\php",
+            r"C:\php8",
+            r"C:\php7",
         ]
         for root in roots:
             p = Path(root)
@@ -234,13 +251,27 @@ def _candidate_php_paths() -> list[str]:
             except Exception:  # noqa: BLE001
                 pass
     else:
-        for root in ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin",
-                     "/usr/sbin", "/opt/php/bin"):
+        for root in (
+            "/usr/bin",
+            "/usr/local/bin",
+            "/opt/homebrew/bin",
+            "/opt/local/bin",
+            "/usr/sbin",
+            "/opt/php/bin",
+        ):
             p = Path(root)
             if p.is_dir():
                 for exe in p.glob("php*"):
-                    if exe.is_file() and exe.name in {"php", "php-cli", "php8", "php8.2", "php8.3",
-                                                      "php8.4", "php8.5", "php7"}:
+                    if exe.is_file() and exe.name in {
+                        "php",
+                        "php-cli",
+                        "php8",
+                        "php8.2",
+                        "php8.3",
+                        "php8.4",
+                        "php8.5",
+                        "php7",
+                    }:
                         cands.append(str(exe))
         # Debian/Ubuntu alternatives
         for alt in ("/etc/alternatives/php",):
@@ -262,21 +293,92 @@ def _candidate_php_paths() -> list[str]:
 PATCH_FLAG_KEY = "memory_hard_limit_percent"
 
 
-def probe_patch_flag(exe: str) -> Optional[bool]:
+def probe_patch_flag(exe: str) -> bool | None:
     """True=指令存在（补丁已在二进制里）；False=不存在；None=读不到。"""
-    rc, out = _run([
-        exe, "-r",
-        f'var_dump(ini_get("{PATCH_FLAG_KEY}"));',
-    ])
+    rc, out = _run(
+        [
+            exe,
+            "-r",
+            f'var_dump(ini_get("{PATCH_FLAG_KEY}"));',
+        ]
+    )
     if rc != 0:
         return None
-    low = (out or "").strip().lower()
-    if "bool(false)" in low:
+    return parse_patch_flag(out)
+
+
+def _changelog_hit_for(php_path: str) -> bool:
+    """该 PHP 安装点所属的软件包 changelog 是否命中 CVE。
+
+    发行版回移补丁时版本号常常不动（仍是 8.3.35），但 changelog 里会写明
+    已合入 CVE 修复 —— 这是"版本号说未修、实际已修"的唯一可靠信号。
+
+    只做只读查询（rpm / dpkg），查不到就返回 False（= 没找到证据，
+    不是"证明没有回移补丁"）。
+    """
+    if not IS_LINUX:
         return False
-    if low.startswith("string(") or "null" in low:
-        # string(0) "" —— 指令存在但值为空，同样说明补丁已编入
-        return True
-    return None
+    import shutil as _sh
+
+    # Debian/Ubuntu：看 php 包系列的 changelog
+    if _sh.which("dpkg-query"):
+        rc, out = _run(
+            [
+                "dpkg-query",
+                "-W",
+                "-f=${Version}\n",
+                "php8.2-cli",
+                "php8.3-cli",
+                "php8.4-cli",
+                "php8.5-cli",
+                "php-cli",
+                "php8.2",
+                "php8.3",
+                "php8.4",
+                "php8.5",
+                "php",
+            ]
+        )
+        if rc == 0 and "CVE-2026-10961" in (out or ""):
+            return True
+    # RHEL/CentOS/麒麟：rpm --changelog
+    if _sh.which("rpm"):
+        rc, out = _run(
+            [
+                "rpm",
+                "-q",
+                "--changelog",
+                "php",
+                "php-cli",
+                "php-common",
+                "php-fpm",
+            ]
+        )
+        if rc == 0 and "CVE-2026-10961" in (out or ""):
+            return True
+    return False
+
+
+#: 读二进制用于补丁标记匹配时的体积上限。
+#: PHP 二进制通常几 MB 到几十 MB；上限用来避免误把超大文件整个读进内存。
+_MARKER_BLOB_LIMIT = 128 * 1024 * 1024
+
+
+def _read_binary_blob(path: str) -> bytes:
+    """读 PHP 二进制内容，供补丁标记库匹配。
+
+    读不到 / 不是普通文件 / 超过上限 → 返回空 bytes（调用方按"无标记"处理，
+    而不是把失败当成"已修复"）。
+    """
+    try:
+        p = Path(path)
+        if not p.is_file():
+            return b""
+        if p.stat().st_size > _MARKER_BLOB_LIMIT:
+            return b""
+        return p.read_bytes()
+    except OSError:
+        return b""
 
 
 def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
@@ -295,6 +397,7 @@ def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
         build = {}
         try:
             import os as _os
+
             real = _os.path.realpath(path)
             build = binforensics.probe_binary(real)
             if not build.get("build_time") and build.get("kind") == "pe":
@@ -302,23 +405,48 @@ def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
                 build = binforensics.probe_binary(path)
         except Exception:
             build = {}
+        # 包 changelog 是否命中 CVE：发行版回移补丁的唯一可靠信号。
+        # 之前写成 getattr(v, "changelog_hit", False)，而 v 是 versions.Verdict
+        # dataclass —— 根本没有这个字段，getattr 恒为 False，
+        # 导致 binforensics.verdict() 唯一能返回 "patched" 的分支永远走不到。
+        changelog_hit = False
+        try:
+            changelog_hit = bool(_changelog_hit_for(path))
+        except Exception:
+            changelog_hit = False
+        # 二进制取证：构建时间 + 补丁标记库
+        # marker_hits 之前硬编码传 []，等于把整库标记当死代码 —— 现在真正取。
+        marker_hits: list[dict] = []
+        try:
+            blob = _read_binary_blob(path)
+            if blob:
+                mr = patchmarkers.match_binary(blob)
+                marker_hits = list(mr.get("hits") or [])
+        except Exception:
+            marker_hits = []
         b_status, b_reason = binforensics.verdict(
-            ver, build.get("build_time"), bool(getattr(v, "changelog_hit", False)), [])
+            ver, build.get("build_time"), bool(changelog_hit), marker_hits
+        )
         # 二进制证据比版本号更硬：它说"必然不含修复"时，采纳它
         if b_status == "vulnerable" and v.status != "vulnerable":
             v_status, v_reason = "vulnerable", b_reason
         else:
             v_status, v_reason = v.status, v.reason
         # 运行时补丁标志（借鉴开源实现）：比版本号更接近"二进制里到底有没有修复"
+        # 判定逻辑统一在 versions.apply_patch_flag，Agent 上报路径共用同一份。
         patch_flag = probe_patch_flag(path)
-        if patch_flag is True and v_status != "patched":
-            v_status = "patched"
-            v_reason = (f"运行时补丁标志 {PATCH_FLAG_KEY} 存在 → 判定补丁已编入二进制"
-                        f"（原判定：{v_reason}）")
-        elif patch_flag is False and v_status == "patched":
-            v_status = "unknown"
-            v_reason = (f"版本/changelog 显示已修复，但运行时补丁标志 {PATCH_FLAG_KEY} 不存在，"
-                        f"两者矛盾 → 降级为无法确定，需人工核对")
+        merged = apply_patch_flag(
+            Verdict(
+                version=v.version,
+                status=v_status,
+                branch=v.branch,
+                fixed_release=v.fixed_release,
+                confidence=v.confidence,
+                reason=v_reason,
+            ),
+            patch_flag,
+        )
+        v_status, v_reason = merged.status, merged.reason
 
         installs.append(
             PhpInstall(
@@ -328,7 +456,7 @@ def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
                 configured_path=_php_ini(path),
                 is_default=(default is not None and os.path.normcase(path) == os.path.normcase(default)),
                 verdict_status=v_status,
-                needs_action=(v_status == "vulnerable"),
+                needs_action=versions_needs_action(v_status),
                 reason=v_reason + (f"｜二进制：{b_reason}" if build.get("kind") else ""),
             )
         )
@@ -352,7 +480,8 @@ def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
 # 配置核查
 # --------------------------------------------------------------------------
 
-def _ini_value(exe: str, key: str) -> Optional[str]:
+
+def _ini_value(exe: str, key: str) -> str | None:
     rc, out = _run([exe, "-r", f"echo ini_get('{key}');"])
     if rc == 0:
         return out.strip()
@@ -367,10 +496,8 @@ def check_settings(exe: str) -> list[SettingCheck]:
         if actual is None:
             out.append(SettingCheck(name, None, expected, False, f"{note}（无法读取生效值）"))
             continue
-        ok = actual.strip().lower() == expected.lower()
-        if name == "post_max_size":
-            # 允许 8M 或 32M
-            ok = actual.strip().upper() in {"8M", "32M"}
+        # 判定口径统一在 core.settings（含 memory_limit 多值与 -1 拒绝）
+        ok = settings.setting_ok(name, actual)
         out.append(SettingCheck(name, actual, expected, ok, note))
     return out
 
@@ -391,8 +518,16 @@ def _scan_dirs() -> list[Path]:
         if t and Path(t).is_dir():
             dirs.append(Path(t))
     if IS_LINUX:
-        for d in ("/var/lib/php/sessions", "/var/lib/php/session", "/tmp", "/var/tmp",
-                  "/var/www", "/srv/http", "/opt", "/var/lib/php"):
+        for d in (
+            "/var/lib/php/sessions",
+            "/var/lib/php/session",
+            "/tmp",
+            "/var/tmp",
+            "/var/www",
+            "/srv/http",
+            "/opt",
+            "/var/lib/php",
+        ):
             if Path(d).is_dir():
                 dirs.append(Path(d))
     elif IS_WINDOWS:
@@ -416,8 +551,9 @@ def _scan_dirs() -> list[Path]:
     return out
 
 
-def _iter_recent_files(dirs: Iterable[Path], since: datetime, max_files: int = 4000,
-                       deadline: float | None = None):
+def _iter_recent_files(
+    dirs: Iterable[Path], since: datetime, max_files: int = 4000, deadline: float | None = None
+):
     """遍历目录里 mtime >= since 的文件。
 
     有两个硬上界：
@@ -463,7 +599,8 @@ def _iter_recent_files(dirs: Iterable[Path], since: datetime, max_files: int = 4
         except (PermissionError, OSError):
             continue
 
-def _sha256(path: Path, limit: int = 32 * 1024 * 1024) -> Optional[str]:
+
+def _sha256(path: Path, limit: int = 32 * 1024 * 1024) -> str | None:
     try:
         if path.stat().st_size > limit:
             return None
@@ -481,7 +618,10 @@ _HASH_PROBE_MAX_BYTES = 1024 * 1024
 
 
 def scan_artifacts(
-    since: datetime | None = None, *, deep: bool = True, lib: IocLibrary | None = None,
+    since: datetime | None = None,
+    *,
+    deep: bool = True,
+    lib: IocLibrary | None = None,
     budget_seconds: float = 20.0,
 ) -> list[SuspiciousArtifact]:
     """扫描入侵痕迹。
@@ -531,22 +671,27 @@ def scan_artifacts(
 
         # 2) 可执行/脚本后缀 + 在 PHP 相关目录
         if suffix in {".php", ".phtml", ".phar", ".sh", ".bin", ".so"}:
-            found.append(SuspiciousArtifact(
-                "recent_script", str(path),
-                f"{suffix} 文件，修改时间 {mt.isoformat()}",
-                "medium", digest))
+            found.append(
+                SuspiciousArtifact(
+                    "recent_script", str(path), f"{suffix} 文件，修改时间 {mt.isoformat()}", "medium", digest
+                )
+            )
             if deep:
                 try:
                     content = path.read_text(errors="replace")[:200000]
                 except OSError:
                     content = ""
                 for label, evidence in scan_webshell(content):
-                    found.append(SuspiciousArtifact("webshell", str(path),
-                                                    f"{label} | {evidence}", "critical", digest))
+                    found.append(
+                        SuspiciousArtifact("webshell", str(path), f"{label} | {evidence}", "critical", digest)
+                    )
                     break
                 for m in lib.match_text(content[:20000], context=str(path)):
-                    found.append(SuspiciousArtifact("ioc_in_file", str(path),
-                                                    f"{m.ioc_type}: {m.value}", "critical", digest))
+                    found.append(
+                        SuspiciousArtifact(
+                            "ioc_in_file", str(path), f"{m.ioc_type}: {m.value}", "critical", digest
+                        )
+                    )
 
     # 生成器正常结束不代表没被截断 —— 遍历器自己也可能在预算耗尽时返回
     # （它在 os.walk 里检查 deadline 后直接 return，不会给上层发信号）。
@@ -554,13 +699,17 @@ def scan_artifacts(
         truncated = True
 
     if truncated:
-        found.append(SuspiciousArtifact(
-            "scan_truncated", "",
-            f"扫描达到 {budget_seconds:.0f} 秒时间预算，已停止遍历；"
-            f"本轮结果不完整，需提高预算后重跑",
-            "info", None,
-        ))
+        found.append(
+            SuspiciousArtifact(
+                "scan_truncated",
+                "",
+                f"扫描达到 {budget_seconds:.0f} 秒时间预算，已停止遍历；本轮结果不完整，需提高预算后重跑",
+                "info",
+                None,
+            )
+        )
     return found
+
 
 def list_processes() -> list[str]:
     """列出与 PHP 相关的进程，以及可疑伪装进程。"""
@@ -628,9 +777,7 @@ def run_host_check(deep: bool = True, budget_seconds: float = 60.0) -> HostRepor
         return deadline - time.monotonic()
 
     def _skip(stage: str) -> None:
-        rep.errors.append(
-            f"{stage} 已跳过：本次取证已达 {budget_seconds:.0f} 秒总预算"
-            f"（该步骤结果不完整）")
+        rep.errors.append(f"{stage} 已跳过：本次取证已达 {budget_seconds:.0f} 秒总预算（该步骤结果不完整）")
 
     installs, errors = enumerate_php_installs()
 
@@ -645,6 +792,7 @@ def run_host_check(deep: bool = True, budget_seconds: float = 60.0) -> HostRepor
             continue
         try:
             from . import containers as _c
+
             _fn = getattr(_c, _scanner, None)
             if _fn is None:
                 continue
@@ -667,16 +815,18 @@ def run_host_check(deep: bool = True, budget_seconds: float = 60.0) -> HostRepor
                 elif _flag is False and _status == "patched":
                     _status = "unknown"
                     _reason = "版本显示已修复，但容器内无补丁标志，两者矛盾 → 需人工核对"
-                installs.append(PhpInstall(
-                    path=_d["path"],
-                    version=_ver,
-                    sapi=_d.get("sapi") or "",
-                    configured_path="",
-                    is_default=False,
-                    verdict_status=_status,
-                    needs_action=_status in ("vulnerable", "eol_unpatchable", "eol_backport_available"),
-                    reason=f"{_label} {_it.container}（镜像 {_it.image}）：{_reason}",
-                ))
+                installs.append(
+                    PhpInstall(
+                        path=_d["path"],
+                        version=_ver,
+                        sapi=_d.get("sapi") or "",
+                        configured_path="",
+                        is_default=False,
+                        verdict_status=_status,
+                        needs_action=versions_needs_action(_status),
+                        reason=f"{_label} {_it.container}（镜像 {_it.image}）：{_reason}",
+                    )
+                )
         except Exception as _e:
             errors.append(f"{_label}清点失败：{_e}")
     rep.installs = installs

@@ -10,7 +10,6 @@ CLI 看不到设备类型、不做存活判定，Web 能看到。结果不一致
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Optional
 from urllib.parse import urlparse
 
 from .discovery import _detect_sapi as detect_sapi
@@ -23,16 +22,16 @@ class Fingerprint:
 
     url: str
     ok: bool = False
-    status_code: Optional[int] = None
-    server: Optional[str] = None
-    x_powered_by: Optional[str] = None
-    php_version: Optional[str] = None
-    sapi: Optional[str] = None
-    sapi_label: Optional[str] = None
+    status_code: int | None = None
+    server: str | None = None
+    x_powered_by: str | None = None
+    php_version: str | None = None
+    sapi: str | None = None
+    sapi_label: str | None = None
     confidence: float = 0.0
     signals: list[str] = field(default_factory=list)
-    error: Optional[str] = None
-    elapsed_ms: Optional[int] = None
+    error: str | None = None
+    elapsed_ms: int | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

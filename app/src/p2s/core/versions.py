@@ -3,11 +3,11 @@
 数据来源：PHP 官方 2026-10-21 安全公告
 https://www.php.net/archive/2026.php#2026-10-21-5
 """
+
 from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass
-from typing import Optional
 
 #: 各维护分支的已修复版本
 FIXED_RELEASES: dict[str, str] = {
@@ -40,20 +40,109 @@ class Status:
     UNKNOWN = "unknown"
 
 
+#: 需要处置的全部状态 —— **唯一来源**。
+#: 历史问题：``hostcheck.enumerate_php_installs`` 只判 ``== "vulnerable"``，
+#: 而容器路径与 Agent 路径用的是完整集合，于是同一台装 EOL PHP 的机器，
+#: 本机取证说"无法判定 / 低风险"，Agent 上报却说"已确认受影响"。
+#: 口径必须只有一处。
+NEEDS_ACTION_STATUSES: frozenset[str] = frozenset(
+    {
+        Status.VULNERABLE,
+        Status.EOL_UNPATCHABLE,
+        Status.EOL_BACKPORT_AVAILABLE,
+    }
+)
+
+
+def needs_action(status: str | None) -> bool:
+    """该状态是否需要处置（版本判定口径的唯一入口）。"""
+    return status in NEEDS_ACTION_STATUSES
+
+
+#: 运行时补丁标志的取值形态 → 布尔含义。
+#: 该 ini 指令只在含 2026-10-21 修复的 PHP 里存在：
+#:   bool(false)      → 指令不存在 → 未打补丁
+#:   string(0) ""     → 指令存在但未设值 → 已打补丁
+#:   string(N) "120"  → 指令存在且有值 → 已打补丁（用户自己设的）
+#: 判定必须**严格等值**，不能用子串搜索：PHP 把警告打到 stdout 时
+#: 输出里会混入 "null" / "false" 之类的字样，子串匹配会把真正的
+#: bool(false) 误判成 True —— 那等于把一台未修复的机器判成已修复。
+_PATCH_FLAG_FALSE = "bool(false)"
+_PATCH_FLAG_TRUE_PREFIX = "string("
+_PATCH_FLAG_TRUE_RE = re.compile(r'^string\(\d+\)\s+".*"\s*$')
+
+
+def parse_patch_flag(raw: str | None) -> bool | None:
+    """解析 `var_dump(ini_get('memory_hard_limit_percent'))` 的输出。
+
+    返回 True=指令存在（补丁已编入）、False=指令不存在、None=读不到/无法判定。
+    """
+    got = (raw or "").strip()
+    if not got:
+        return None
+    if got == _PATCH_FLAG_FALSE:
+        return False
+    if got == "null":
+        # 指令不存在时某些版本会输出 null —— 但这也可能是"读错了目标"，
+        # 无法区分，故返回 None（未知），不猜。
+        return None
+    if got.startswith(_PATCH_FLAG_TRUE_PREFIX) and _PATCH_FLAG_TRUE_RE.match(got):
+        return True
+    # var_export 形态：'' 或 "值"
+    if got == "''" or got == '""':
+        return True
+    return None
+
+
+def apply_patch_flag(verdict: Verdict, patch_flag: bool | None) -> Verdict:
+    """把运行时补丁标志并入版本判定 —— **所有路径共用的唯一实现**。
+
+    原则：**标记是证据，版本号是声明**。标记比版本号硬：
+      · 标记说「存在」而版本号说「低于基线」→ 判已修复（发行版回移了补丁，
+        版本号没升是常态）；
+      · 标记说「不存在」而版本号说「已达基线」→ 两者矛盾，**降级为 unknown**，
+        绝不直接判已修复（否则版本号被改过就等于骗过检测）。
+
+    历史问题：这条逻辑只在 hostcheck 里实现，Agent 上报路径（生产主力路径）
+    把 patch_flag 整个丢掉了，导致发行版回移补丁 → 误报、版本号造假 → 漏报。
+    """
+    if patch_flag is None:
+        return verdict
+    if patch_flag and verdict.status != Status.PATCHED:
+        return Verdict(
+            version=verdict.version,
+            status=Status.PATCHED,
+            branch=verdict.branch,
+            fixed_release=verdict.fixed_release,
+            confidence=max(verdict.confidence, 0.9),
+            reason=(f"运行时补丁标志存在 → 判定补丁已编入二进制（原判定：{verdict.reason}）"),
+        )
+    if not patch_flag and verdict.status == Status.PATCHED:
+        return Verdict(
+            version=verdict.version,
+            status=Status.UNKNOWN,
+            branch=verdict.branch,
+            fixed_release=verdict.fixed_release,
+            confidence=0.5,
+            reason=("版本号显示已修复，但运行时补丁标志不存在，两者矛盾 → 降级为无法判定，需人工核对"),
+        )
+    return verdict
+
+
 @dataclass
 class Verdict:
     """单个版本的判定结论。"""
 
     version: str
     status: str
-    branch: Optional[str]
-    fixed_release: Optional[str]
+    branch: str | None
+    fixed_release: str | None
     confidence: float
     reason: str
 
     @property
     def needs_action(self) -> bool:
-        return self.status in (Status.VULNERABLE, Status.EOL_UNPATCHABLE, Status.EOL_BACKPORT_AVAILABLE)
+        return needs_action(self.status)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -67,7 +156,7 @@ class Verdict:
 _PRERELEASE_RE = re.compile(r"^(?:RC|alpha|beta|dev|pre|preview)\d*", re.IGNORECASE)
 
 
-def parse_version(raw: str | None) -> Optional[tuple[int, int, int, Optional[str]]]:
+def parse_version(raw: str | None) -> tuple[int, int, int, str | None] | None:
     """从任意字符串中提取 PHP 版本号。
 
     支持 '8.5.12'、'PHP/8.4.27'、'8.3.36-1'、'8.2.35RC1'、
@@ -83,7 +172,7 @@ def parse_version(raw: str | None) -> Optional[tuple[int, int, int, Optional[str
         return None
     major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
     raw_suffix = m.group(4)
-    suffix: Optional[str] = None
+    suffix: str | None = None
     if raw_suffix:
         pm = _PRERELEASE_RE.match(raw_suffix)
         if pm:
@@ -92,7 +181,7 @@ def parse_version(raw: str | None) -> Optional[tuple[int, int, int, Optional[str
     return major, minor, patch, suffix
 
 
-def _cmp(version: tuple[int, int, int, Optional[str]], target: str) -> int:
+def _cmp(version: tuple[int, int, int, str | None], target: str) -> int:
     tv = parse_version(target)
     assert tv is not None
     a = (version[0], version[1], version[2])

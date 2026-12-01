@@ -14,7 +14,7 @@ import io
 import json
 import uuid
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
@@ -270,7 +270,7 @@ def api_hardening_request(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail="没有可执行的加固动作")
 
     action_hash = H.sha256_text(json.dumps(actions, sort_keys=True, ensure_ascii=False))
-    exp = (datetime.now(timezone.utc) + timedelta(minutes=TOKEN_TTL_MINUTES)) \
+    exp = (datetime.now(UTC) + timedelta(minutes=TOKEN_TTL_MINUTES)) \
         .strftime("%Y-%m-%dT%H:%M:%SZ")
     token = _sign(host, action_hash, exp)
 
@@ -293,10 +293,10 @@ def api_hardening_pending(host: str) -> dict:
     if not rec.get("token"):
         return {"pending": None}
     try:
-        exp = datetime.strptime(rec["exp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        exp = datetime.strptime(rec["exp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     except (KeyError, ValueError):
         return {"pending": None}
-    if datetime.now(timezone.utc) > exp:
+    if datetime.now(UTC) > exp:
         return {"pending": None, "expired": True}
     return {"pending": {"token": rec["token"], "exp": rec["exp"],
                         "target": rec.get("target"), "actions": rec.get("actions") or []}}

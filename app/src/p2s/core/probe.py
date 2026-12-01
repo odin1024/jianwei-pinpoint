@@ -9,16 +9,19 @@
 
 判定采用"控制请求 vs 探测请求"的差分，而不是单次响应判断。
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Optional
 
 import httpx
 
 from .fingerprint import Fingerprint, fingerprint
-from .httpclient import make_client
+from .httpclient import make_client, read_bounded
 from .versions import Verdict, classify
+
+#: 探针响应体读取上限（字节）
+MAX_PROBE_BODY = 2 * 1024 * 1024
 
 #: 探针尺寸档位（字节）。刻意保持保守。
 PROBE_SIZES = {
@@ -33,16 +36,16 @@ class ProbeResult:
 
     url: str
     probe: str
-    status_code: Optional[int] = None
-    control_status: Optional[int] = None
-    body_len: Optional[int] = None
-    control_body_len: Optional[int] = None
+    status_code: int | None = None
+    control_status: int | None = None
+    body_len: int | None = None
+    control_body_len: int | None = None
     payload_bytes: int = 0
-    elapsed_ms: Optional[int] = None
+    elapsed_ms: int | None = None
     oom_signature: bool = False
     empty_500: bool = False
     worker_restart_hint: bool = False
-    error: Optional[str] = None
+    error: str | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -56,7 +59,7 @@ class Assessment:
     url: str
     fingerprint: Fingerprint
     version_verdict: Verdict
-    probe_verdict: str = "unknown"          # vulnerable | likely_patched | suspect | unknown | skipped
+    probe_verdict: str = "unknown"  # vulnerable | likely_patched | suspect | unknown | skipped
     confidence: float = 0.0
     evidence: list[str] = field(default_factory=list)
     remediation: list[str] = field(default_factory=list)
@@ -96,12 +99,7 @@ def _boundary(tag: str) -> str:
 
 def build_control_request(boundary: str) -> bytes:
     """控制请求：42 字节级别的最小 multipart，作为差分基线。"""
-    body = (
-        f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="p2s_ctl"\r\n\r\n'
-        f"x\r\n"
-        f"--{boundary}--\r\n"
-    )
+    body = f'--{boundary}\r\nContent-Disposition: form-data; name="p2s_ctl"\r\n\r\nx\r\n--{boundary}--\r\n'
     return body.encode()
 
 
@@ -144,7 +142,7 @@ _OOM_RE = ("Allowed memory size", "exhausted", "Allowed memory")
 
 def _send(
     client: httpx.Client, url: str, boundary: str, body: bytes, timeout: float
-) -> tuple[Optional[int], Optional[int], Optional[str], Optional[int]]:
+) -> tuple[int | None, int | None, str | None, int | None]:
     headers = {
         "Content-Type": f"multipart/form-data; boundary={boundary}",
         "User-Agent": "p2s-probe/0.1 (authorized-assessment)",
@@ -152,9 +150,13 @@ def _send(
     }
     try:
         resp = client.post(url, content=body, headers=headers, timeout=timeout)
-        return resp.status_code, len(resp.content), resp.text[:4000], int(
-            resp.elapsed.total_seconds() * 1000
-        )
+        # 响应体只取前 N 字节：目标可能已被攻陷，对任何请求都返回超大 body，
+        # 整份读进内存会让扫描器自己 OOM（探针打的恰恰是"可能有漏洞"的目标）。
+        data, truncated = read_bounded(resp, MAX_PROBE_BODY)
+        text = data.decode(resp.encoding or "utf-8", errors="replace")[:4000]
+        if truncated:
+            text += "…[响应体已截断]"
+        return resp.status_code, len(resp.content), text, int(resp.elapsed.total_seconds() * 1000)
     except Exception as exc:  # noqa: BLE001
         return None, None, f"{type(exc).__name__}: {exc}", None
 
@@ -209,9 +211,7 @@ def probe_once(
     return result
 
 
-def assess(
-    url: str, *, timeout: float = 15.0, do_probe: bool = True, verify_tls: bool = True
-) -> Assessment:
+def assess(url: str, *, timeout: float = 15.0, do_probe: bool = True, verify_tls: bool = True) -> Assessment:
     """对目标做"指纹 -> 版本判定 -> 主动探测"的完整评估。"""
     fp = fingerprint(url, timeout=timeout, verify_tls=verify_tls)
     vv = classify(fp.php_version)
@@ -287,7 +287,7 @@ def _remediation(vv: Verdict) -> list[str]:
     if vv.status == "vulnerable":
         return [
             f"立即升级到 PHP {vv.fixed_release}（或更高），升级后重启所有 PHP worker",
-            "若暂时无法升级：memory_limit=-1（php_admin_value 级别）+ post_max_size 收紧至 8M/32M",
+            "若暂时无法升级：memory_limit 收紧为有限值（建议 128M，按业务测算）+ post_max_size 收紧至 8M/32M",
             "设置 session.upload_progress.enabled=0（写在 php.ini / FPM pool），并重启 worker",
             "PHP 8.5 另需设置 fatal_error_backtraces=0 并重启 worker",
             "在 WAF / 反向代理层限制解码后请求体大小、字段数、分段数、header 数、嵌套深度",

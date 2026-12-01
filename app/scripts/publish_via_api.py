@@ -76,7 +76,21 @@ def get_token() -> str:
         advapi.CredFree(ptr)
 
 
-TOKEN = get_token()
+#: 令牌惰性获取。
+#:
+#: 之前在**模块导入时**就执行 ``TOKEN = get_token()``，而 get_token 在
+#: 读不到凭据时抛 SystemExit —— 于是任何 ``import publish_via_api``
+#: （push_incremental.py 正是这么干的）在没有 GitHub 凭据的机器上直接崩。
+#: 改成惰性：只有真正要发请求时才取令牌。
+_TOKEN_CACHE: str | None = None
+
+
+def token() -> str:
+    """取 GitHub token（惰性 + 缓存）。"""
+    global _TOKEN_CACHE
+    if _TOKEN_CACHE is None:
+        _TOKEN_CACHE = get_token()
+    return _TOKEN_CACHE
 
 
 # ------------------------------------------------------------------ HTTP
@@ -87,7 +101,7 @@ def api(method: str, path: str, body: dict | None = None,
     last = ""
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {TOKEN}",
+            "Authorization": f"Bearer {token()}",
             "Accept": "application/vnd.github+json",
             "User-Agent": "p2s-release",
             "Content-Type": "application/json",

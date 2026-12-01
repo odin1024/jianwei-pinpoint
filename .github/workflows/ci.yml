@@ -6,6 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 最小权限：默认 token 权限继承仓库设置。若仓库设为 read-write，
+# 任一被攻陷的 action 或 PyPI 依赖都能写回仓库。
+permissions:
+  contents: read
+
 # 仓库根是项目根，代码在 app/ 下 —— 所有 run 步骤统一在 app/ 执行
 defaults:
   run:
@@ -42,7 +47,40 @@ jobs:
           pip install -e . --no-deps
 
       - name: 代码风格
-        run: python -m ruff check src tests scripts
+        # 覆盖仓库根的 tools/（打包脚本）—— 之前的 `src tests scripts`
+        # 只覆盖 app/ 子树，根级 tools/ 完全没被 lint 到。
+        run: python -m ruff check src tests scripts ../tools
+
+      - name: 格式门禁（新增文件必须符合 ruff format）
+        # 只检查**新增/改动**的文件：仓库里有 124 个历史文件从未跑过
+        # ruff format，一次性全量格式化会把 diff 撑到无法评审。
+        # 用 git diff 找出相对主分支变动的文件，逐个检查 —— 格式债只减不增。
+        env:
+          BASE_REF: origin/main
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys
+          base = os.environ.get("BASE_REF", "")
+          if not base:
+              print("BASE_REF 未设置，跳过格式门禁")
+              sys.exit(0)
+          changed = subprocess.run(
+              ["git", "diff", "--name-only", "--diff-filter=ACMR", base, "--", "app/", "tools/"],
+              capture_output=True, text=True, check=False).stdout.split()
+          targets = []
+          for rel in changed:
+              p = rel.replace("\\", "/")
+              if p.startswith("app/"):
+                  p = p[4:]
+              if p.endswith(".py") and not p.startswith("tests/"):
+                  targets.append(p)
+          if not targets:
+              print("没有需要检查的 Python 文件")
+              sys.exit(0)
+          print("检查:", ", ".join(targets))
+          rc = subprocess.call([sys.executable, "-m", "ruff", "format", "--check", *targets])
+          sys.exit(rc)
+          PY
 
       # 先单独跑收集：只有这一步能区分"import/收集阶段挂起"与"某个用例挂起"。
       # 上一轮 ubuntu 静默挂 20+ 分钟，--timeout 没触发 → 说明卡在收集阶段。
@@ -71,13 +109,74 @@ jobs:
           python -m pytest -v --timeout=120 --durations=20 -p no:cacheprovider
 
       - name: 载荷守护
-        run: python scripts/check_payload_literals.py .
+        # 同时扫仓库根的 docs/（含攻击样例的 markdown）——
+        # 只扫 app/ 的话根 docs/ 里的样例不在检查范围内。
+        run: python scripts/check_payload_literals.py . ../docs --include-docs
 
       - name: 文档数字与代码一致
         env:
           P2S_CONSOLE_PASSWORD: test-pass
           P2S_ADMIN_PASSWORD: test-pass
         run: python -m pytest tests/test_doc_freshness.py tests/test_benchmark.py -q
+
+  # ------------------------------------------------------------------
+  # 构建产物门禁：wheel 必须能装、能 import；Docker 镜像必须能构建
+  #
+  # 为什么必须有这个 job：
+  #   之前 CI 从不构建 wheel、也不构建镜像，于是
+  #   「pyproject 缺 [tool.setuptools.package-data] → wheel 里没有
+  #   templates/*.html、app.css、ui_pages/js/*.js、core/data/markers.json
+  #   → 装完 wheel 后 import p2s.console.app 直接 FileNotFoundError」
+  #   这个**阻断级**缺陷零人发现。而 README 推荐的交付方式正是 Docker。
+  # ------------------------------------------------------------------
+  build:
+    name: 构建产物 · ubuntu · py3.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements.lock.txt
+      - run: |
+          python -m pip install -U pip
+          pip install -r requirements.lock.txt
+          pip install build
+        name: 安装依赖
+      - name: 构建 wheel 与 sdist
+        run: python -m build --outdir dist
+      - name: 校验包数据已打进 wheel
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          whl = glob.glob("dist/*.whl")
+          assert whl, "没有生成 wheel"
+          names = zipfile.ZipFile(whl[0]).namelist()
+          # 这些文件在**模块导入时**被读取，缺任何一个都装完即崩
+          required = [
+              "p2s/core/data/markers.json",
+              "p2s/console/templates/app.css",
+              "p2s/console/templates/dashboard.html",
+              "p2s/console/templates/login.html",
+          ]
+          missing = [r for r in required if not any(n.endswith(r) for n in names)]
+          assert not missing, f"wheel 缺少包数据：{missing}"
+          js = [n for n in names if n.endswith(".js")]
+          assert len(js) >= 13, f"wheel 里的前端 JS 数量异常：{len(js)}"
+          print(f"OK: wheel 含 {len(required)} 个必需文件 + {len(js)} 个 JS")
+          PY
+      - name: 干净虚拟环境安装并冒烟
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/python -m pip install -U pip
+          /tmp/smoke/bin/python -m pip install dist/*.whl
+          # 装完必须能 import —— 这是"wheel 可用"的真实验证
+          /tmp/smoke/bin/python -c "import p2s.console.app; import p2s.core.patchmarkers; print('import OK')"
+          /tmp/smoke/bin/python -m p2s.cli --help > /dev/null && echo "CLI OK"
+      - name: 构建 Docker 镜像
+        run: docker build -t p2s:ci .
 
   # ------------------------------------------------------------------
   # 接口契约：锁定所有 API 的响应结构（拆分/重构时的安全网）

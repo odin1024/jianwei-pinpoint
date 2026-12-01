@@ -108,7 +108,12 @@ def main() -> int:
             print("   安装后重试： pip install pip-audit")
         else:
             print("\n运行 pip-audit …")
-            rc = subprocess.call([exe, "-r", "pyproject.toml"])
+            # pip-audit 的 -r 只接受 requirements.txt，传 pyproject.toml 会
+            # 报错或误判 —— 必须指向锁文件。
+            req = pathlib.Path("requirements.lock.txt")
+            if not req.exists():
+                req = pathlib.Path("pyproject.toml")
+            rc = subprocess.call([exe, "-r", str(req)])
             if rc != 0:
                 print("❌ pip-audit 报告了问题（见上方输出）")
                 return rc

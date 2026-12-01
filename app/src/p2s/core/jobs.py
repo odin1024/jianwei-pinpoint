@@ -12,6 +12,7 @@
   - 状态持久化到 p2s-data/jobs.json —— **进程重启后历史任务仍在**
   - 进度可查询、可取消
 """
+
 from __future__ import annotations
 
 import json
@@ -20,11 +21,14 @@ import threading
 import time
 import traceback
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any
+
+from .atomicfile import atomic_write
 
 #: 进度落盘的最小间隔（秒）。每台主机都全量重写 jobs.json 会把磁盘打满。
 PERSIST_INTERVAL = 1.0
@@ -52,15 +56,15 @@ class Job:
     title: str
     params: dict[str, Any] = field(default_factory=dict)
     state: str = JobState.QUEUED
-    progress: float = 0.0          # 0~1
+    progress: float = 0.0  # 0~1
     message: str = ""
     total: int = 0
     done: int = 0
-    result: Optional[dict] = None
-    error: Optional[str] = None
+    result: dict | None = None
+    error: str | None = None
     created_at: str = ""
-    started_at: Optional[str] = None
-    finished_at: Optional[str] = None
+    started_at: str | None = None
+    finished_at: str | None = None
     cancel_requested: bool = False
 
     def to_dict(self) -> dict:
@@ -124,15 +128,20 @@ class JobManager:
         now = time.monotonic()
         if not force and now - self._last_persist < PERSIST_INTERVAL:
             return
-        self._last_persist = now
         with self._lock:
+            # 节流时间戳必须**在锁内**更新：否则两个线程可能都通过节流检查，
+            # 都以为自己该写，随后并发写同一个文件。
+            self._last_persist = now
             self._prune()
             payload = {"jobs": [j.to_dict() for j in self._jobs.values()]}
         try:
             self.data_dir.mkdir(parents=True, exist_ok=True)
-            tmp = self.jobs_file.with_name(self.jobs_file.name + ".tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-            os.replace(tmp, self.jobs_file)   # 原子替换：崩了也不会留下半截 JSON
+            # 原子写 + **唯一**临时文件名。
+            # 之前这里用固定的 jobs.json.tmp：进度线程（_persist(force=False)）
+            # 与取消线程（_persist(force=True)）会同时写它，一个 os.replace
+            # 可能把半截内容搬上正 → 下次 _load() 抛 JSONDecodeError →
+            # 全部任务历史静默丢失且无任何提示。
+            atomic_write(self.jobs_file, json.dumps(payload, ensure_ascii=False, indent=2))
         except OSError:
             pass
 
@@ -220,7 +229,7 @@ class JobManager:
         # 进度更新很频繁（每台主机一次），节流落盘；终态一定强制落盘
         self._persist(force=False)
 
-    def get(self, job_id: str) -> Optional[Job]:
+    def get(self, job_id: str) -> Job | None:
         with self._lock:
             return self._jobs.get(job_id)
 

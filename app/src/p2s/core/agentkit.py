@@ -9,6 +9,7 @@
     避免"脚本版本不同 → 结论不同"。
    · 平台地址与上报令牌在下载时注入，客户拿到就能跑。
 """
+
 from __future__ import annotations
 
 import base64
@@ -60,8 +61,7 @@ _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 def _check_base_url(base_url: str) -> None:
     if not _SAFE_BASE_URL_RE.match(base_url or ""):
         raise ValueError(
-            "平台地址不合法：只允许 http(s):// 主机[:端口][/路径]，"
-            "且不得包含引号、空白或 shell 元字符"
+            "平台地址不合法：只允许 http(s):// 主机[:端口][/路径]，且不得包含引号、空白或 shell 元字符"
         )
 
 
@@ -73,8 +73,7 @@ def _check_token(token: str) -> None:
 
 def _sh_escape(s: str) -> str:
     """POSIX sh 双引号内的转义：\\ " ` $ 会被 shell 解释。"""
-    return (s.replace("\\", "\\\\").replace('"', '\\"')
-             .replace("`", "\\`").replace("$", "\\$"))
+    return s.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`").replace("$", "\\$")
 
 
 def _ps_escape(s: str) -> str:
@@ -147,9 +146,11 @@ for p in $PHP_BINS; do
   INI=$("$p" --ini 2>/dev/null | sed -n 's/^Loaded Configuration File: *//p' | head -1)
   BIN=$(ls -l "$p" 2>/dev/null | sed -n 's/.*-> //p')
   # 补丁标志：修复版才会引入该 ini 指令（借鉴 php2shell-guard 的做法）
-  PF=$("$p" -r 'var_dump(ini_get("memory_hard_limit_percent"));' 2>/dev/null | tr -d '[:cntrl:]')
+  # 必须原样上报服务端 —— 之前只采不用，证据被丢在采集端。
+  # 注意不要在这里引入单引号：脚本对单引号数量有硬约束（每个逻辑行必须成对）。
+  PF=$("$p" -r 'var_dump(ini_get("memory_hard_limit_percent"));' 2>/dev/null | tr -d '[:cntrl:]' | tr -s '[:space:]' ' ')
   [ -z "$BIN" ] && BIN="$p"
-  INSTALLS="$INSTALLS{{\\"path\\":\\"$(jesc "$p")\\",\\"real_path\\":\\"$(jesc "$BIN")\\",\\"version\\":\\"$(jesc "$VER")\\",\\"sapi\\":\\"$(jesc "$SAPI")\\",\\"ini\\":\\"$(jesc "$INI")\\"}}"
+  INSTALLS="$INSTALLS{{\\"path\\":\\"$(jesc "$p")\\",\\"real_path\\":\\"$(jesc "$BIN")\\",\\"version\\":\\"$(jesc "$VER")\\",\\"sapi\\":\\"$(jesc "$SAPI")\\",\\"ini\\":\\"$(jesc "$INI")\\",\\"patch_flag\\":\\"$(jesc "$PF")\\"}}"
 done
 
 # ---- 生效配置（取第一个 PHP 的 ini_get）----
@@ -457,9 +458,16 @@ def render_bundle(base_url: str, token: str) -> str:
         "p2s 主机侧采集脚本包\n"
         f"平台地址：{base_url}\n"
         "用法：按目标系统选择对应脚本，下载后直接运行，结果自动上报。\n\n"
-        + "=" * 78 + "\nLinux 脚本（保存为 p2s-agent.sh）\n" + "=" * 78 + "\n"
+        + "=" * 78
+        + "\nLinux 脚本（保存为 p2s-agent.sh）\n"
+        + "=" * 78
+        + "\n"
         + render_linux(base_url, token)
-        + "\n" + "=" * 78 + "\nWindows 脚本（保存为 p2s-agent.ps1）\n" + "=" * 78 + "\n"
+        + "\n"
+        + "=" * 78
+        + "\nWindows 脚本（保存为 p2s-agent.ps1）\n"
+        + "=" * 78
+        + "\n"
         + render_windows(base_url, token)
     )
 

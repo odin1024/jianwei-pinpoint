@@ -39,9 +39,11 @@ from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩�
     _resolve_log_path,
     _save_assets,
     _scan_signature,
+    _validate_scan_ref,
 )
 
 router = APIRouter()
+
 
 @router.get("/api/scans")
 def api_scans(limit: int = 50, offset: int = 0, full: bool = False) -> dict:
@@ -52,14 +54,15 @@ def api_scans(limit: int = 50, offset: int = 0, full: bool = False) -> dict:
     需要完整内容时用 ?full=1（或直接取 /api/scans/{id}/report）。
     """
     total = _scan_signature()[0]
-    scans = _load_scans(None, full=full)[offset: offset + max(1, min(limit, 200))]
+    scans = _load_scans(None, full=full)[offset : offset + max(1, min(limit, 200))]
     return {"scans": scans, "total": total, "offset": offset, "limit": limit}
 
 
 @router.get("/api/scans/{scan_id}/data")
 def api_scan_data(scan_id: str) -> dict:
     """取某次扫描的完整结果（历史回看用，日志分析页需要 findings 明细）。"""
-    p = SCANS_DIR / f"{scan_id}.json"
+    sid, _ = _validate_scan_ref(scan_id, None)
+    p = SCANS_DIR / f"{sid}.json"
     if not p.exists():
         raise HTTPException(status_code=404, detail="扫描记录不存在")
     try:
@@ -70,16 +73,17 @@ def api_scan_data(scan_id: str) -> dict:
 
 @router.get("/api/scans/{scan_id}/report", response_class=PlainTextResponse)
 def api_report(scan_id: str, fmt: str = "md") -> str:
-    p = SCANS_DIR / f"{scan_id}.{fmt}"
+    sid, f = _validate_scan_ref(scan_id, fmt)
+    p = SCANS_DIR / f"{sid}.{f}"
     if not p.exists():
         raise HTTPException(status_code=404, detail="报告不存在")
-    if fmt == "html":
+    if f == "html":
         return HTMLResponse(p.read_text(encoding="utf-8"))  # type: ignore[return-value]
     return p.read_text(encoding="utf-8")
 
 
 class JobIn(BaseModel):
-    kind: str                       # discover | logs | host | url
+    kind: str  # discover | logs | host | url
     hosts: list[str] = []
     cidr: str = ""
     group: str = "default"
@@ -148,7 +152,7 @@ def _kb_learn(results: list[dict]) -> int:
         if not product or r.get("product_source") not in _T1_SOURCES:
             continue
         if not _is_specific_product(product):
-            continue      # 只学具体型号，避免把"捷普设备（未知）"固化进知识库
+            continue  # 只学具体型号，避免把"捷普设备（未知）"固化进知识库
         for key in _fp_keys(r):
             entry = kb.setdefault(key, {"products": {}, "vendor": r.get("vendor") or ""})
             products = entry.setdefault("products", {})
@@ -252,8 +256,9 @@ def _run_discover(job, params: dict) -> dict:
     noise = identification.apply_noise_ports(profiles)
 
     results = [
-        _asset_from_profile(p, params.get("group", "default"),
-                            params.get("owner", ""), params.get("note", ""))
+        _asset_from_profile(
+            p, params.get("group", "default"), params.get("owner", ""), params.get("note", "")
+        )
         for p in profiles
     ]
 
@@ -286,12 +291,14 @@ def _run_discover(job, params: dict) -> dict:
                         rec["change_history"] = [rec["change"]]
                     changes.append({"host": host, "at": now, **diff})
                 if old:
-                    rec.update({
-                        "id": old.get("id", rec["id"]),
-                        "group": old.get("group", rec["group"]),
-                        "owner": old.get("owner", rec["owner"]),
-                        "first_seen": old.get("first_seen", now),
-                    })
+                    rec.update(
+                        {
+                            "id": old.get("id", rec["id"]),
+                            "group": old.get("group", rec["group"]),
+                            "owner": old.get("owner", rec["owner"]),
+                            "first_seen": old.get("first_seen", now),
+                        }
+                    )
                     if not diff:
                         rec["change"] = old.get("change")
                         rec["change_history"] = old.get("change_history", [])
@@ -310,7 +317,8 @@ def _run_discover(job, params: dict) -> dict:
     res.errors.append(f"扫描 {len(results)} 个目标，{len(online)} 个在线，{offline} 个无有效响应（已排除）")
     if noise:
         res.errors.append(
-            "跨主机噪声端口：" + "/".join(str(p) for p in sorted(noise))
+            "跨主机噪声端口："
+            + "/".join(str(p) for p in sorted(noise))
             + "（在 >30% 可达主机上出现且无有效响应，已从端口清单剔除）"
         )
     if same_model:
@@ -332,8 +340,10 @@ def _run_discover(job, params: dict) -> dict:
 
 def _analyze_log_file(p: Path, source_name: str | None = None) -> report_mod.ScanResult:
     """日志分析单一路径实现：CLI 任务与上传共用，避免两份逻辑漂移。"""
-    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-    records = list(logscan.iter_records(lines))
+    # 按行迭代而不是 read_text().splitlines()：上传上限是 100 MB，
+    # 一次性读入再 split 会产生上千万个 str 对象，把内存打满。
+    with p.open("r", encoding="utf-8", errors="replace") as fh:
+        records = list(logscan.iter_records(fh))
     fields: set[str] = set()
     for r in records:
         fields |= r.fields()
@@ -342,7 +352,7 @@ def _analyze_log_file(p: Path, source_name: str | None = None) -> report_mod.Sca
     res.target_count = len(records)
     res.coverage = coverage_report(fields)
     res.coverage["parsed_records"] = len(records)
-    res.coverage["total_lines"] = len(lines)
+    res.coverage["total_lines"] = len(records)
     if source_name:
         res.coverage["source_file"] = source_name
     res.findings = [f.to_dict() for f in logscan.scan_records(records)]
@@ -404,7 +414,7 @@ def api_create_job(body: JobIn) -> dict:
     elif kind == "logs":
         if not body.path:
             raise HTTPException(status_code=400, detail="缺少日志路径")
-        p = _resolve_log_path(body.path)   # 提交时就校验，别等排队完才失败
+        p = _resolve_log_path(body.path)  # 提交时就校验，别等排队完才失败
         title = f"日志分析 · {p.name}"
         params = body.model_dump()
         params["path"] = str(p)
@@ -502,15 +512,29 @@ def api_upload_logs(file: UploadFile = File(...)) -> dict:  # noqa: B008
 
 @router.delete("/api/scans/{scan_id}")
 def api_delete_scan(scan_id: str) -> dict:
+    sid, _ = _validate_scan_ref(scan_id, None)
     removed = []
     for fmt in ("json", "md", "html"):
-        f = SCANS_DIR / f"{scan_id}.{fmt}"
-        if f.exists():
-            f.unlink()
-            removed.append(fmt)
+        f = SCANS_DIR / f"{sid}.{fmt}"
+        # 再确认一次解析后的路径确实在 SCANS_DIR 内：
+        # 白名单已挡住路径成分，这里防的是符号链接等边角情况。
+        try:
+            resolved = f.resolve()
+            root = SCANS_DIR.resolve()
+        except OSError:
+            continue
+        if resolved != root and root not in resolved.parents:
+            continue
+        if f.exists() and f.is_file():
+            try:
+                f.unlink()
+                removed.append(fmt)
+            except OSError:
+                continue
     if not removed:
         raise HTTPException(status_code=404, detail="报告不存在")
     return {"ok": True, "removed": removed}
+
 
 def _label_of(params: dict) -> str:
     """把任务参数压成一句"目标"，写进报告。"""

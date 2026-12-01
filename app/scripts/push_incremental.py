@@ -23,11 +23,10 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from publish_via_api import CTRL_OWNER, CTRL_REPO, get_token  # noqa: E402
+from publish_via_api import CTRL_OWNER, CTRL_REPO, token  # noqa: E402
 
 API = f"https://api.github.com/repos/{CTRL_OWNER}/{CTRL_REPO}"
 GIT = "git"
-TOKEN = get_token()
 
 
 def api(method: str, path: str, body: dict | None = None) -> dict:
@@ -35,7 +34,7 @@ def api(method: str, path: str, body: dict | None = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
     for attempt in range(4):
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {TOKEN}",
+            "Authorization": f"Bearer {token()}",
             "Accept": "application/vnd.github+json",
             "User-Agent": "p2s-release",
             "Content-Type": "application/json",

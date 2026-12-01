@@ -12,8 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from . import rulebook
 
@@ -57,7 +56,7 @@ RECOMMENDED: tuple[tuple[str, str, str, str], ...] = _build_recommended()
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
+    return datetime.now(UTC).astimezone().strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def sha256_text(text: str) -> str:
@@ -106,7 +105,7 @@ def plan_actions(host_report: dict, target: str = "") -> list[dict]:
     return actions
 
 
-def drift(host_report: dict, baseline: Optional[dict]) -> list[dict]:
+def drift(host_report: dict, baseline: dict | None) -> list[dict]:
     """漂移检测：与"上次确认过的基线"比较，发现被配置管理覆盖回去的项。"""
     if not baseline:
         return []

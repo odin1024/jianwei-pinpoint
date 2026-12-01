@@ -48,8 +48,9 @@ import json
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 #: 单条资产 JSON 的体积上限。超过说明调用方塞了异常数据，
 #: 直接拒绝写入而不是把数据库撑爆。

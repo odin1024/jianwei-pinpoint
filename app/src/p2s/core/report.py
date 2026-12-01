@@ -1,4 +1,5 @@
 """统一报告输出：JSON / Markdown / HTML。"""
+
 from __future__ import annotations
 
 import json
@@ -10,6 +11,52 @@ from .redact import redact, redact_obj
 from .rules import SEVERITY_ORDER
 
 SEV_LABEL = {"critical": "严重", "high": "高危", "medium": "中危", "low": "低危", "info": "信息"}
+
+
+def verdict_of(asset: dict) -> dict:
+    """取出一条资产的版本判定结论。
+
+    两种资产形状都出现过，报告必须都能渲染：
+      · URL 探测（``probe.Assessment.to_dict``）→ 直接带 ``version_verdict``；
+      · 设备发现（``console/deps._asset_from_profile``）→ 只有
+        ``php_version`` / ``exposure`` / ``risk``，**没有** ``version_verdict``。
+
+    早期版本只认 ``version_verdict``，于是设备发现这条主流程产出的报告里
+    PHP 版本、版本状态两列恒为 ``-``，HTML 还会写"本次未发现低于修复基线的
+    PHP 资产" —— 而同一份扫描的 JSON 里明明是 ``exposure: exposed``。
+    引擎算对了，报告把它丢了，属于最坏的一种失败：结论相反但看起来很专业。
+
+    这里统一从 ``php_version`` 重新判定，并让 ``exposure`` 参与修正，
+    保证"引擎结论 → 报告渲染"这一段不会出现口径分叉。
+    """
+    vv = asset.get("version_verdict")
+    if isinstance(vv, dict) and vv:
+        return vv
+
+    ver = asset.get("php_version")
+    if not ver:
+        return {}
+    try:
+        from .versions import classify
+
+        v = classify(str(ver))
+    except Exception:
+        return {}
+    out = v.to_dict()
+    # 远程判定的 exposure 是综合结论，优先级不低于版本号判定：
+    # 采集脚本已经识别到「低于修复基线」时，不能因为版本串解析不出而漏报。
+    if asset.get("exposure") == "exposed" and out.get("status") != "vulnerable":
+        out["status"] = "vulnerable"
+        out["needs_action"] = True
+    return out
+
+
+def is_exposed(asset: dict) -> bool:
+    """这条资产是否需要按「低于修复基线」处置。"""
+    if asset.get("exposure") == "exposed":
+        return True
+    vv = verdict_of(asset)
+    return vv.get("status") in ("vulnerable", "eol_unpatchable", "eol_backport_available")
 
 
 @dataclass
@@ -54,22 +101,24 @@ class ScanResult:
         return "low"
 
     def to_dict(self) -> dict:
-        return redact_obj({
-            "scan_id": self.scan_id,
-            "kind": self.kind,
-            "started_at": self.started_at,
-            "finished_at": self.finished_at,
-            "risk": self.risk,
-            "target_count": self.target_count,
-            "target_label": self.target_label,
-            "severity_counts": self.severity_counts,
-            "assets": self.assets,
-            "findings": self.findings,
-            "host_reports": self.host_reports,
-            "coverage": self.coverage,
-            "changes": self.changes,
-            "errors": self.errors,
-        })
+        return redact_obj(
+            {
+                "scan_id": self.scan_id,
+                "kind": self.kind,
+                "started_at": self.started_at,
+                "finished_at": self.finished_at,
+                "risk": self.risk,
+                "target_count": self.target_count,
+                "target_label": self.target_label,
+                "severity_counts": self.severity_counts,
+                "assets": self.assets,
+                "findings": self.findings,
+                "host_reports": self.host_reports,
+                "coverage": self.coverage,
+                "changes": self.changes,
+                "errors": self.errors,
+            }
+        )
 
 
 def to_json(result: ScanResult, path: str | Path) -> Path:
@@ -88,9 +137,13 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
     lines.append(f"- 目标数：{result.target_count}　整体风险：**{d['risk'].upper()}**")
     counts = d["severity_counts"]
     if counts:
-        lines.append("- 命中分布：" + "　".join(
-            f"{SEV_LABEL.get(k, k)} {v}" for k, v in sorted(counts.items(), key=lambda x: SEVERITY_ORDER.get(x[0], 9))
-        ))
+        lines.append(
+            "- 命中分布："
+            + "　".join(
+                f"{SEV_LABEL.get(k, k)} {v}"
+                for k, v in sorted(counts.items(), key=lambda x: SEVERITY_ORDER.get(x[0], 9))
+            )
+        )
     lines.append("")
 
     if result.assets:
@@ -98,10 +151,10 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
         lines.append("| 目标 | PHP 版本 | SAPI | 版本状态 | 探测结论 | 风险 |")
         lines.append("|---|---|---|---|---|---|")
         for a in result.assets:
-            v = a.get("version_verdict", {})
+            v = verdict_of(a)
             lines.append(
-                f"| {a.get('host') or a.get('url')} | {v.get('version','-')} | {a.get('fingerprint',{}).get('sapi_label','-')} "
-                f"| {v.get('status','-')} | {a.get('probe_verdict','-')} | **{a.get('risk','-')}** |"
+                f"| {a.get('host') or a.get('url')} | {v.get('version', '-')} | {a.get('fingerprint', {}).get('sapi_label', '-')} "
+                f"| {v.get('status', '-')} | {a.get('probe_verdict', '-')} | **{a.get('risk', '-')}** |"
             )
         lines.append("")
 
@@ -111,7 +164,7 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
         lines.append("|---|---|---|---|---|---|---|")
         for f in sorted(result.findings, key=lambda x: SEVERITY_ORDER.get(x.get("severity", "info"), 9)):
             lines.append(
-                f"| {f.get('rule_id')} {f.get('rule_name')} | {SEV_LABEL.get(f.get('severity',''),f.get('severity'))} "
+                f"| {f.get('rule_id')} {f.get('rule_name')} | {SEV_LABEL.get(f.get('severity', ''), f.get('severity'))} "
                 f"| {f.get('dimension')} | {f.get('ts') or '-'} | {f.get('ip') or '-'} "
                 f"| {redact(str(f.get('uri') or '-'))[:60]} | {redact(str(f.get('evidence') or ''))[:110]} |"
             )
@@ -120,7 +173,9 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
     if result.host_reports:
         lines.append("## 本地取证\n")
         for h in result.host_reports:
-            lines.append(f"### {h.get('hostname')}（{h.get('platform')}） 风险 **{h.get('risk','').upper()}**\n")
+            lines.append(
+                f"### {h.get('hostname')}（{h.get('platform')}） 风险 **{h.get('risk', '').upper()}**\n"
+            )
             for inst in h.get("installs", []):
                 lines.append(
                     f"- PHP {inst.get('version')} @ `{inst.get('path')}` "
@@ -128,9 +183,13 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
                 )
             for s in h.get("settings", []):
                 mark = "OK " if s.get("ok") else "!! "
-                lines.append(f"  - {mark}`{s.get('name')}` = `{s.get('actual')}`（期望 `{s.get('expected')}`）")
+                lines.append(
+                    f"  - {mark}`{s.get('name')}` = `{s.get('actual')}`（期望 `{s.get('expected')}`）"
+                )
             for a in h.get("artifacts", [])[:50]:
-                lines.append(f"- **{a.get('severity').upper()}** {a.get('kind')}: `{a.get('path')}` — {a.get('detail')}")
+                lines.append(
+                    f"- **{a.get('severity').upper()}** {a.get('kind')}: `{a.get('path')}` — {a.get('detail')}"
+                )
             lines.append("")
 
     if result.coverage.get("uncovered"):
@@ -145,8 +204,10 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
         lines.append("")
 
     lines.append("---\n")
-    lines.append("> 处置优先级：先升级 PHP 到 8.5.12 / 8.4.27 / 8.3.36 / 8.2.35 并重启 worker；"
-                 "无法升级则按官方缓解建议配置并考虑将受影响资产下线。")
+    lines.append(
+        "> 处置优先级：先升级 PHP 到 8.5.12 / 8.4.27 / 8.3.36 / 8.2.35 并重启 worker；"
+        "无法升级则按官方缓解建议配置并考虑将受影响资产下线。"
+    )
 
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -156,6 +217,7 @@ def to_markdown(result: ScanResult, path: str | Path) -> Path:
 
 def to_html(result: ScanResult, path: str | Path) -> Path:
     """客户可读的 HTML 报告：浅色、可打印、结论 + 证据 + 整改建议三段式。"""
+
     def esc(s: Any) -> str:
         return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -164,42 +226,51 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
 
     counts = result.severity_counts
     assets = list(result.assets or [])
-    exposed = [a for a in assets if (a.get("version_verdict") or {}).get("status") == "vulnerable"]
+    exposed = [a for a in assets if is_exposed(a)]
 
-    asset_rows = "".join(
-        f"<tr><td class='mono'>{esc(a.get('url'))}</td>"
-        f"<td>{esc((a.get('version_verdict') or {}).get('version') or '-')}</td>"
-        f"<td>{esc((a.get('fingerprint') or {}).get('sapi_label') or '-')}</td>"
-        f"<td>{esc((a.get('version_verdict') or {}).get('status') or '-')}</td>"
-        f"<td><span class='tag {esc(a.get('risk') or 'low')}'>{badge(a.get('risk'))}</span></td></tr>"
-        for a in assets
-    ) or "<tr><td colspan='5' class='empty'>本次未发现可评估的 Web 资产</td></tr>"
+    asset_rows = (
+        "".join(
+            f"<tr><td class='mono'>{esc(a.get('url') or a.get('host'))}</td>"
+            f"<td>{esc(verdict_of(a).get('version') or '-')}</td>"
+            f"<td>{esc((a.get('fingerprint') or {}).get('sapi_label') or a.get('sapi') or '-')}</td>"
+            f"<td>{esc(verdict_of(a).get('status') or '-')}</td>"
+            f"<td><span class='tag {esc(a.get('risk') or 'low')}'>{badge(a.get('risk'))}</span></td></tr>"
+            for a in assets
+        )
+        or "<tr><td colspan='5' class='empty'>本次未发现可评估的 Web 资产</td></tr>"
+    )
 
-    finding_rows = "".join(
-        f"<tr><td class='mono'>{esc(f.get('rule_id'))}</td><td>{esc(f.get('rule_name'))}</td>"
-        f"<td><span class='tag {esc(f.get('severity') or 'low')}'>{badge(f.get('severity'))}</span></td>"
-        f"<td class='mono'>{esc(f.get('ip') or '-')}</td>"
-        f"<td class='evi'>{esc(redact(str(f.get('evidence') or '')[:200]))}</td></tr>"
-        for f in result.findings
-    ) or "<tr><td colspan='5' class='empty'>未发现日志侧攻击痕迹</td></tr>"
+    finding_rows = (
+        "".join(
+            f"<tr><td class='mono'>{esc(f.get('rule_id'))}</td><td>{esc(f.get('rule_name'))}</td>"
+            f"<td><span class='tag {esc(f.get('severity') or 'low')}'>{badge(f.get('severity'))}</span></td>"
+            f"<td class='mono'>{esc(f.get('ip') or '-')}</td>"
+            f"<td class='evi'>{esc(redact(str(f.get('evidence') or '')[:200]))}</td></tr>"
+            for f in result.findings
+        )
+        or "<tr><td colspan='5' class='empty'>未发现日志侧攻击痕迹</td></tr>"
+    )
 
     # 整改建议：只给真正需要的资产，按"版本→SAPI→复测"三步走，避免套话
     advice: list[str] = []
     for a in exposed:
-        vv = a.get("version_verdict") or {}
-        ver = vv.get("version") or "未知版本"
+        vv = verdict_of(a)
+        ver = vv.get("version") or a.get("php_version") or "未知版本"
         fixed = vv.get("fixed_release") or "官方修复版本"
-        sapi = (a.get("fingerprint") or {}).get("sapi_label") or ""
+        sapi = (a.get("fingerprint") or {}).get("sapi_label") or a.get("sapi") or ""
+        target = a.get("host") or a.get("url") or "该资产"
         advice.append(
-            f"<li><b>{esc(a.get('url'))}</b>：PHP {esc(ver)} 低于修复基线，升级到 <b>{esc(fixed)}</b>；"
+            f"<li><b>{esc(target)}</b>：PHP {esc(ver)} 低于修复基线，升级到 <b>{esc(fixed)}</b>；"
             f"若为发行版包，先核对 changelog 是否已回移补丁。"
             + (f" 该站点以 <code>{esc(sapi)}</code> 方式运行，升级后需重启对应服务。" if sapi else "")
             + " 升级完成后重新扫描，确认状态变为「已修复」。</li>"
         )
     if not advice:
         advice.append("<li>本次未发现低于修复基线的 PHP 资产；建议保持定期复扫，持续覆盖新增资产。</li>")
-    advice.append("<li>确认 <code>session.upload_progress.enabled=0</code> 等缓解配置在目标主机上生效"
-                  "（需在目标机执行 Agent 采集脚本核实，远程无法判断）。</li>")
+    advice.append(
+        "<li>确认 <code>session.upload_progress.enabled=0</code> 等缓解配置在目标主机上生效"
+        "（需在目标机执行 Agent 采集脚本核实，远程无法判断）。</li>"
+    )
 
     # 品牌标识：复用 core.brand 的矢量图标，不另画一套
     from .brand import APP_NAME_CN, APP_NAME_EN, APP_TAGLINE, icon_svg
@@ -209,7 +280,8 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
     # 方法论说明：报告的核心差异正是"怎么判的"，必须写进交付物里。
     # 口径与 CHANGELOG / docs 一致，不夸大能力。
     methodology_rows = "".join(
-        f"<tr><td class='mono'>{esc(a)}</td><td>{esc(b)}</td></tr>" for a, b in (
+        f"<tr><td class='mono'>{esc(a)}</td><td>{esc(b)}</td></tr>"
+        for a, b in (
             ("证据分级", "T1 = 协议层可复现响应；T2 = 指纹与版本交叉印证；T3 = 仅凭特征推测"),
             ("确认受影响", "PHP 版本低于该分支修复基线，且证据等级 ≥ T2"),
             ("无法判定", "版本不可识别，或证据等级不足 —— 不猜，明确标注待确认"),
@@ -289,8 +361,8 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
     <h1>PHP 暴露面检测报告</h1>
     <div class="meta">
       扫描编号 <span class="mono">{esc(result.scan_id)}</span> ·
-      类型 {esc(result.kind)} · 目标 {getattr(result, 'target_count', 0) or 0} 个<br>
-      开始 {esc(result.started_at or '-')} · 结束 {esc(result.finished_at or '-')}
+      类型 {esc(result.kind)} · 目标 {getattr(result, "target_count", 0) or 0} 个<br>
+      开始 {esc(result.started_at or "-")} · 结束 {esc(result.finished_at or "-")}
     </div>
   </div>
   <div class="sev">风险等级<b>{badge(result.risk).upper()}</b></div>
@@ -298,10 +370,10 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
 
 <h2>结论摘要</h2>
 <div class="kpis">
-  <div class="kpi crit"><div class="k">严重</div><div class="v">{counts.get('critical', 0)}</div></div>
-  <div class="kpi"><div class="k">高危</div><div class="v">{counts.get('high', 0)}</div></div>
-  <div class="kpi"><div class="k">中危</div><div class="v">{counts.get('medium', 0)}</div></div>
-  <div class="kpi ok"><div class="k">低危</div><div class="v">{counts.get('low', 0)}</div></div>
+  <div class="kpi crit"><div class="k">严重</div><div class="v">{counts.get("critical", 0)}</div></div>
+  <div class="kpi"><div class="k">高危</div><div class="v">{counts.get("high", 0)}</div></div>
+  <div class="kpi"><div class="k">中危</div><div class="v">{counts.get("medium", 0)}</div></div>
+  <div class="kpi ok"><div class="k">低危</div><div class="v">{counts.get("low", 0)}</div></div>
 </div>
 <div class="meta" style="margin-top:10px">
   共评估 {len(assets)} 个 Web 资产，其中 <b>{len(exposed)}</b> 个 PHP 版本低于修复基线。
@@ -316,7 +388,7 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
 <tbody>{finding_rows}</tbody></table>
 
 <h2>整改建议</h2>
-<ol class="adv">{''.join(advice)}</ol>
+<ol class="adv">{"".join(advice)}</ol>
 
 <h2>检测方法与判据</h2>
 <div class="meta" style="margin-top:-2px">
@@ -328,7 +400,7 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
 <footer>
   本报告基于远程探测与本地采集的事实生成，结论区分「确认受影响 / 无法判定」两类；
   未标注为确认的条目需结合目标主机实际情况复核。<br>
-  生成时间 {esc(result.finished_at or result.started_at or '-')}
+  生成时间 {esc(result.finished_at or result.started_at or "-")}
   <div class="brand">{logo_svg}<span>{esc(APP_NAME_CN)} {esc(APP_NAME_EN)} · {esc(APP_TAGLINE)}</span></div>
 </footer>
 </div></body></html>
