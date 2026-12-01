@@ -77,7 +77,7 @@
 
 ### 四、护栏测试
 
-新增 `tests/test_verdict_consistency.py`（44 条），覆盖"引擎结论 → 报告渲染 → 客户可见结论"
+新增 `tests/test_verdict_consistency.py`（46 条），覆盖"引擎结论 → 报告渲染 → 客户可见结论"
 这条完整链路，正是过去门禁的盲区：
 
 - discover 扫描的 MD/HTML 必须列出受影响资产，且不得写"未发现低于修复基线"
@@ -87,6 +87,20 @@
 - 报告脱敏不得破坏 64 位十六进制指纹
 - 扫描 ID / 格式的路径穿越（含端到端 HTTP）
 - Agent 不得改写无法自证来源的既有资产
+
+### 五、附带：格式债一次性清偿
+
+仓库里有 **124 个文件从未跑过 `ruff format`**（`ruff check` 只查风格，不查格式）。
+本轮把 ruff 的 `target-version` 从 py39 提到 py311、移除 UP007/UP045 豁免后，
+173 处现代化规则全部生效 —— 此时"只查改动文件"的增量格式门禁已无必要。
+
+- 133 个 Python 文件统一 `ruff format`
+- CI 格式检查从**增量**改为**全量**（`ruff format --check src tests scripts ../tools`）
+- Makefile 新增 `format` / `format-check` 目标；`verify` 现与 CI 完全等价
+
+本项只做排版，不改逻辑 —— 已用 AST 等价性逐文件验证：133 个文件中 132 个的
+AST 哈希完全一致；唯一有差异的是 `cli.py` 的模块 docstring（ruff 规范化了示例
+缩进，纯排版），顶层语句数 33 → 33 不变。
 
 ---
 
