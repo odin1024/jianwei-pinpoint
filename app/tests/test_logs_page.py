@@ -1,4 +1,5 @@
 """日志分析页的筛选控件与数据接口测试。"""
+
 from __future__ import annotations
 
 import json

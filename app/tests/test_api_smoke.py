@@ -12,6 +12,7 @@
 
 注意：本测试只做"不破坏数据"的调用；删除类接口单独用临时数据验证。
 """
+
 from __future__ import annotations
 
 import time
@@ -53,8 +54,7 @@ READ_ENDPOINTS = [
 ]
 
 
-@pytest.mark.parametrize("method,path,body", READ_ENDPOINTS,
-                         ids=[f"{m} {p}" for m, p, _ in READ_ENDPOINTS])
+@pytest.mark.parametrize("method,path,body", READ_ENDPOINTS, ids=[f"{m} {p}" for m, p, _ in READ_ENDPOINTS])
 def test_read_endpoint_not_5xx(client, method, path, body) -> None:
     r = client.request(method, path, json=body)
     assert r.status_code < 500, f"{method} {path} → {r.status_code} {r.text[:300]}"

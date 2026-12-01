@@ -8,6 +8,7 @@
 为什么需要它：报告版式升级后，历史报告仍是旧模板；重新扫描代价太大，
 这里直接从已落盘的 scan JSON 重建，内容不变、只换版式。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -69,7 +70,7 @@ def main() -> int:
             report_mod.to_markdown(res, f.with_suffix(".md"))
             report_mod.to_html(res, f.with_suffix(".html"))
             ok += 1
-        except Exception as e:                       # 单份失败不能中断整批
+        except Exception as e:  # 单份失败不能中断整批
             print(f"  失败 {f.stem}：{e}")
             failed += 1
 

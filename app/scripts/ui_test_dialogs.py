@@ -1,4 +1,5 @@
 """弹层家族回归：告警弹层 / 抽屉 / 确认框 的打开与关闭。"""
+
 from __future__ import annotations
 
 import json
@@ -22,10 +23,19 @@ CHROME = None  # 运行时由 _chrome() 定位（环境变量 P2S_CHROME 可覆�
 
 def launch():
     return subprocess.Popen(
-        [_chrome(), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-         f"--remote-debugging-port={PORT}",
-         "--user-data-dir=" + _udd("prof4"), "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [
+            _chrome(),
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-default-browser-check",
+            f"--remote-debugging-port={PORT}",
+            "--user-data-dir=" + _udd("prof4"),
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def ws_url() -> str:
@@ -76,9 +86,11 @@ def main() -> int:
         c = CDP(ws_url())
         c.send("Page.navigate", url=BASE + "/login")
         time.sleep(3)
-        c.eval("""(async()=>{await fetch('/api/login',{method:'POST',
+        c.eval(
+            """(async()=>{await fetch('/api/login',{method:'POST',
           headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json()))
+          body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json())
+        )
         time.sleep(4)
 
         # ---------- 抽屉 ----------
@@ -114,7 +126,10 @@ def main() -> int:
         time.sleep(0.3)
         c.eval("void go('assets');'ok'")
         time.sleep(1.5)
-        check("切页后告警弹层自动收起", c.eval("document.querySelector('#alert-pop').classList.contains('hide')"))
+        check(
+            "切页后告警弹层自动收起",
+            c.eval("document.querySelector('#alert-pop').classList.contains('hide')"),
+        )
 
         print("\n通过", len(ok), "失败", len(bad), bad or "")
         return 0 if not bad else 1

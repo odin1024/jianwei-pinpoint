@@ -3,6 +3,7 @@
 背景：布局门禁此前只覆盖总览与资产两页，其余 12 页从没被量过。
 本脚本用同一套 CDP 量测跑遍全部页面，把"看不见的问题"变成数字。
 """
+
 from __future__ import annotations
 
 import json
@@ -87,11 +88,22 @@ PROBE = r"""
 def launch():
     profile = pathlib.Path(_udd("audit"))
     return subprocess.Popen(
-        [_chrome(), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-         "--force-device-scale-factor=1", "--window-size=1600,1000",
-         "--no-first-run", "--no-default-browser-check",
-         f"--remote-debugging-port={PORT}", f"--user-data-dir={profile}", "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [
+            _chrome(),
+            "--headless=new",
+            "--disable-gpu",
+            "--hide-scrollbars",
+            "--force-device-scale-factor=1",
+            "--window-size=1600,1000",
+            "--no-first-run",
+            "--no-default-browser-check",
+            f"--remote-debugging-port={PORT}",
+            f"--user-data-dir={profile}",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def ws_url() -> str:
@@ -133,9 +145,12 @@ def main() -> int:
         c.call("Runtime.enable")
         c.call("Page.navigate", url=BASE)
         time.sleep(3)
-        c.ev(f"""fetch('{BASE}/api/login',{{method:'POST',
+        c.ev(
+            f"""fetch('{BASE}/api/login',{{method:'POST',
              headers:{{'Content-Type':'application/json'}},
-             body:JSON.stringify({credentials_json()})}}).then(r=>r.status)""", True)
+             body:JSON.stringify({credentials_json()})}}).then(r=>r.status)""",
+            True,
+        )
         c.call("Page.navigate", url=BASE)
         time.sleep(3)
 
@@ -170,10 +185,12 @@ def main() -> int:
 
     print(f"{'页面':<12}{'浅色对比':>10}{'深色对比':>10}{'溢出(浅/深)':>14}  最差元素")
     for r in rows:
-        print(f"{r['page']:<12}{r['light']['worstContrast']:>10}"
-              f"{r['dark']['worstContrast']:>10}"
-              f"{str(r['light']['overflow'])+'/'+str(r['dark']['overflow']):>14}"
-              f"  {r['light']['worstSel']}")
+        print(
+            f"{r['page']:<12}{r['light']['worstContrast']:>10}"
+            f"{r['dark']['worstContrast']:>10}"
+            f"{str(r['light']['overflow']) + '/' + str(r['dark']['overflow']):>14}"
+            f"  {r['light']['worstSel']}"
+        )
 
     if fails:
         print(f"\n[FAIL] {len(fails)} 处问题：")

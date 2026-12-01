@@ -10,6 +10,7 @@
 排除规则是白名单驱动的：只收「应该交付」的目录，避免把 .venv、p2s-data、
 缓存、密钥之类打进去。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,25 +39,60 @@ VERSION = _version()
 #: 之前误写成 ``app/.github`` —— 该目录不存在，而 add_path 对缺失路径
 #: 只打印一行提示就跳过，于是打包"成功"但交付包里没有 CI 配置。
 BUNDLE = [
-    "README.md", "CHANGELOG.md", "LICENSE", "NOTICE",
-    "app/src", "app/tests", "app/scripts", "app/examples", "app/docs",
-    "app/Dockerfile", "app/docker-compose.yml", "app/.dockerignore",
-    "app/Makefile", "app/pyproject.toml", "app/requirements.lock.txt",
-    "app/README.md", "app/.gitignore",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE",
+    "app/src",
+    "app/tests",
+    "app/scripts",
+    "app/examples",
+    "app/docs",
+    "app/Dockerfile",
+    "app/docker-compose.yml",
+    "app/.dockerignore",
+    "app/Makefile",
+    "app/pyproject.toml",
+    "app/requirements.lock.txt",
+    "app/README.md",
+    "app/.gitignore",
     ".github",
-    "docs", "samples",
+    "docs",
+    "samples",
     "tools",
 ]
 
 #: 仅源码包收录（相对 app/）
 CODE = [
-    "src", "tests", "scripts", "examples", "docs",
-    "Dockerfile", "docker-compose.yml", ".dockerignore",
-    "Makefile", "pyproject.toml", "requirements.lock.txt", "README.md", ".gitignore",
+    "src",
+    "tests",
+    "scripts",
+    "examples",
+    "docs",
+    "Dockerfile",
+    "docker-compose.yml",
+    ".dockerignore",
+    "Makefile",
+    "pyproject.toml",
+    "requirements.lock.txt",
+    "README.md",
+    ".gitignore",
 ]
 
-SKIP_DIRS = {".venv", ".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
-             "p2s-data", "reports", "node_modules", ".run", "dist", "build"}
+SKIP_DIRS = {
+    ".venv",
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    "p2s-data",
+    "reports",
+    "node_modules",
+    ".run",
+    "dist",
+    "build",
+}
 #: .log / .bak / .orig 都是调试残留或备份，不该进交付包
 SKIP_SUFFIX = {".pyc", ".pyo", ".tmp", ".log", ".bak", ".orig"}
 SKIP_NAMES = {".p2s-port", "host-report.json"}

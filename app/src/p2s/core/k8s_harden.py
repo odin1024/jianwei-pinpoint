@@ -10,6 +10,7 @@
     networkpolicy.yaml 默认拒绝入站/出站（放行 DNS）
     workload-patch.yaml 给现有工作负载的 securityContext 补丁片段
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -42,8 +43,7 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted
 """
-    return Artifact("namespace.yaml", content,
-                    "给命名空间启用 Pod Security restricted 档位")
+    return Artifact("namespace.yaml", content, "给命名空间启用 Pod Security restricted 档位")
 
 
 def build_network_policy(name: str) -> Artifact:
@@ -73,8 +73,7 @@ spec:
         - protocol: TCP
           port: 53
 """
-    return Artifact("networkpolicy.yaml", content,
-                    "默认拒绝入站/出站，仅放行 DNS")
+    return Artifact("networkpolicy.yaml", content, "默认拒绝入站/出站，仅放行 DNS")
 
 
 def build_workload_patch(name: str) -> Artifact:
@@ -108,43 +107,68 @@ spec:
               memory: 256Mi
               cpu: 100m
 """
-    return Artifact("workload-patch.yaml", content,
-                    "工作负载的 securityContext / 资源限制补丁")
+    return Artifact("workload-patch.yaml", content, "工作负载的 securityContext / 资源限制补丁")
 
 
 def build_all(namespace: str) -> list[Artifact]:
-    return [build_namespace(namespace), build_network_policy(namespace),
-            build_workload_patch(namespace)]
+    return [build_namespace(namespace), build_network_policy(namespace), build_workload_patch(namespace)]
 
 
 def checklist() -> list[dict]:
     """给前端/报告用的加固项清单（与产物对应）。"""
     return [
-        {"key": "pod-security.kubernetes.io/enforce", "value": "restricted",
-         "why": "命名空间级强制最严格 Pod Security 档位，违规负载无法创建",
-         "artifact": "namespace.yaml"},
-        {"key": "NetworkPolicy/default-deny", "value": "Ingress+Egress",
-         "why": "默认拒绝横向移动，只放行 DNS 与显式白名单",
-         "artifact": "networkpolicy.yaml"},
-        {"key": "securityContext.runAsNonRoot", "value": "true",
-         "why": "容器以非 root 运行，拿到代码执行也无法直接改系统",
-         "artifact": "workload-patch.yaml"},
-        {"key": "securityContext.allowPrivilegeEscalation", "value": "false",
-         "why": "禁止 setuid 提权",
-         "artifact": "workload-patch.yaml"},
-        {"key": "securityContext.readOnlyRootFilesystem", "value": "true",
-         "why": "根文件系统只读，webshell 无法落盘",
-         "artifact": "workload-patch.yaml"},
-        {"key": "securityContext.capabilities.drop", "value": "ALL",
-         "why": "丢弃全部 Linux capability",
-         "artifact": "workload-patch.yaml"},
-        {"key": "seccompProfile.type", "value": "RuntimeDefault",
-         "why": "收敛可用系统调用，抬高内核漏洞利用门槛",
-         "artifact": "workload-patch.yaml"},
-        {"key": "automountServiceAccountToken", "value": "false",
-         "why": "不自动挂载 SA token，避免被用于访问 API Server",
-         "artifact": "workload-patch.yaml"},
-        {"key": "resources.limits.memory", "value": "512Mi",
-         "why": "内存上限，OOM 型攻击只影响本 Pod，不拖垮节点",
-         "artifact": "workload-patch.yaml"},
+        {
+            "key": "pod-security.kubernetes.io/enforce",
+            "value": "restricted",
+            "why": "命名空间级强制最严格 Pod Security 档位，违规负载无法创建",
+            "artifact": "namespace.yaml",
+        },
+        {
+            "key": "NetworkPolicy/default-deny",
+            "value": "Ingress+Egress",
+            "why": "默认拒绝横向移动，只放行 DNS 与显式白名单",
+            "artifact": "networkpolicy.yaml",
+        },
+        {
+            "key": "securityContext.runAsNonRoot",
+            "value": "true",
+            "why": "容器以非 root 运行，拿到代码执行也无法直接改系统",
+            "artifact": "workload-patch.yaml",
+        },
+        {
+            "key": "securityContext.allowPrivilegeEscalation",
+            "value": "false",
+            "why": "禁止 setuid 提权",
+            "artifact": "workload-patch.yaml",
+        },
+        {
+            "key": "securityContext.readOnlyRootFilesystem",
+            "value": "true",
+            "why": "根文件系统只读，webshell 无法落盘",
+            "artifact": "workload-patch.yaml",
+        },
+        {
+            "key": "securityContext.capabilities.drop",
+            "value": "ALL",
+            "why": "丢弃全部 Linux capability",
+            "artifact": "workload-patch.yaml",
+        },
+        {
+            "key": "seccompProfile.type",
+            "value": "RuntimeDefault",
+            "why": "收敛可用系统调用，抬高内核漏洞利用门槛",
+            "artifact": "workload-patch.yaml",
+        },
+        {
+            "key": "automountServiceAccountToken",
+            "value": "false",
+            "why": "不自动挂载 SA token，避免被用于访问 API Server",
+            "artifact": "workload-patch.yaml",
+        },
+        {
+            "key": "resources.limits.memory",
+            "value": "512Mi",
+            "why": "内存上限，OOM 型攻击只影响本 Pod，不拖垮节点",
+            "artifact": "workload-patch.yaml",
+        },
     ]

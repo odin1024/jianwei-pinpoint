@@ -61,13 +61,20 @@ def test_report_evidence_has_no_raw_payload():
 
     payload = PHP_OPEN + " system(" + GET_ARG + "); " + PHP_CLOSE
     body = (
-        "--B\r\nContent-Disposition: form-data; name=\"PHP_SESSION_UPLOAD_PROGRESS\"\r\n\r\nx\r\n"
-        f"--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"{payload}\"\r\n\r\nZ\r\n--B--\r\n"
+        '--B\r\nContent-Disposition: form-data; name="PHP_SESSION_UPLOAD_PROGRESS"\r\n\r\nx\r\n'
+        f'--B\r\nContent-Disposition: form-data; name="f"; filename="{payload}"\r\n\r\nZ\r\n--B--\r\n'
     )
-    rec = parse_line(json.dumps({
-        "remote_addr": "1.2.3.4", "request_method": "POST", "request_uri": "/a.php",
-        "status": 200, "request_body": body,
-    }))
+    rec = parse_line(
+        json.dumps(
+            {
+                "remote_addr": "1.2.3.4",
+                "request_method": "POST",
+                "request_uri": "/a.php",
+                "status": 200,
+                "request_body": body,
+            }
+        )
+    )
     assert rec is not None
     findings = scan_records([rec])
     assert findings

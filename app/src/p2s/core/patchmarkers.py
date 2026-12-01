@@ -28,6 +28,7 @@
 3. 两者互相矛盾（都命中）→ `conflict`，**不猜**，交给人工；
 4. 都没有 → `unknown`。绝不因为"没找到标记"就判成未补丁。
 """
+
 from __future__ import annotations
 
 import json
@@ -101,8 +102,7 @@ def match_binary(blob: bytes) -> dict:
             if present:
                 unpatched_signal = True
                 missing.append(m["id"])
-                evidence.append(
-                    f"{m['id']} 仍含旧版字符串「{m.get('needle')}」：这段代码没有被修复改写")
+                evidence.append(f"{m['id']} 仍含旧版字符串「{m.get('needle')}」：这段代码没有被修复改写")
             else:
                 hits.append(m["id"])
                 weak_hint = True
@@ -141,20 +141,28 @@ def match_runtime(ini_value_repr: str) -> dict:
     probe = (runtime_probes() or [{}])[0]
     got = (ini_value_repr or "").strip()
     if got == probe.get("patched_value"):
-        return {"verdict": "patched", "evidence": [
-            f"运行时读到 {got}：指令已注册但未设值，说明这些代码里已有该配置项"]}
+        return {
+            "verdict": "patched",
+            "evidence": [f"运行时读到 {got}：指令已注册但未设值，说明这些代码里已有该配置项"],
+        }
     if got == probe.get("unpatched_value"):
-        return {"verdict": "unpatched", "evidence": [
-            f"运行时读到 {got}：指令不存在，说明该 PHP 未包含 2026-10-21 的修复"]}
+        return {
+            "verdict": "unpatched",
+            "evidence": [f"运行时读到 {got}：指令不存在，说明该 PHP 未包含 2026-10-21 的修复"],
+        }
 
     # 用户显式设过值（例如 120）：指令存在且有值 → 已是含修复的版本
     m = re.fullmatch(r'string\(\d+\)\s+"(-?\d+)"', got)
     if m:
-        return {"verdict": "patched", "evidence": [
-            f"运行时读到 {got}：该指令存在且被设置为 {m.group(1)}，说明已是含修复的版本"]}
+        return {
+            "verdict": "patched",
+            "evidence": [f"运行时读到 {got}：该指令存在且被设置为 {m.group(1)}，说明已是含修复的版本"],
+        }
     if got.lstrip("-").isdigit():
-        return {"verdict": "patched", "evidence": [
-            f"运行时读到 {got}：该指令存在且有值，说明已是含修复的版本"]}
+        return {
+            "verdict": "patched",
+            "evidence": [f"运行时读到 {got}：该指令存在且有值，说明已是含修复的版本"],
+        }
 
     return {"verdict": "unknown", "evidence": [f"运行时值 {got!r} 未匹配已知标记"]}
 
@@ -163,13 +171,20 @@ def summary() -> dict:
     """给界面用的概览。"""
     b = branches()
     return {
-        "branches": [{"branch": x["branch"],
-                      "unpatched": x["unpatched"]["php_version"],
-                      "patched": x["patched"]["php_version"]} for x in b],
+        "branches": [
+            {
+                "branch": x["branch"],
+                "unpatched": x["unpatched"]["php_version"],
+                "patched": x["patched"]["php_version"],
+            }
+            for x in b
+        ],
         "binary_markers": len(markers()),
         "runtime_probes": len(runtime_probes()),
         "verified_on": provenance().get("verified_on", ""),
         "all_branches_distinguishable": all(
-            all(v["unpatched"] != v["patched"] for v in row.values())
-            for row in verify_matrix().values()) if verify_matrix() else False,
+            all(v["unpatched"] != v["patched"] for v in row.values()) for row in verify_matrix().values()
+        )
+        if verify_matrix()
+        else False,
     }

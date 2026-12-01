@@ -1,4 +1,5 @@
 """扩展规则库测试：用真实产品标识验证识别，且**不允许**误伤。"""
+
 from __future__ import annotations
 
 import pytest
@@ -15,27 +16,30 @@ def _svc(**kw) -> Service:
     return s
 
 
-@pytest.mark.parametrize("field,expect_vendor,expect_product", [
-    # 打印 / 复合机（实测：证书 CN=FX- 是富士施乐真实特征）
-    ({"tls_subject": "CN=FX-1C7D224333FF"}, "Fuji Xerox", "富士施乐复合机"),
-    ({"http_title": "ApeosPort 3560"}, "Fuji Xerox", "富士施乐 ApeosPort"),
-    ({"http_title": "HP LaserJet M404"}, "HP", "惠普 LaserJet"),
-    ({"http_title": "Canon imageRUNNER 2530"}, "Canon", "佳能 imageRUNNER"),
-    # NAS
-    ({"http_title": "Synology DiskStation"}, "Synology", "群晖 DiskStation"),
-    ({"http_title": "QNAP Turbo NAS"}, "QNAP", "威联通 Turbo NAS"),
-    # 带外管理
-    ({"http_title": "Integrated Lights-Out 4"}, "HPE", "HPE iLO"),
-    ({"http_title": "Integrated Dell Remote Access Controller"}, "Dell", "Dell iDRAC"),
-    # 国产安全设备
-    ({"http_title": "深信服 SSL VPN"}, "深信服", "深信服 SSL VPN"),
-    ({"http_title": "天融信防火墙"}, "天融信", "天融信防火墙"),
-    ({"http_title": "绿盟科技"}, "绿盟", "绿盟设备"),
-    ({"http_title": "Hillstone 安全网关"}, "Hillstone", "山石"),
-    ({"http_title": "H3C S5130"}, "H3C", "新华三设备"),
-    # 监控
-    ({"http_title": "Hikvision IP Camera"}, "Hikvision", "海康威视"),
-])
+@pytest.mark.parametrize(
+    "field,expect_vendor,expect_product",
+    [
+        # 打印 / 复合机（实测：证书 CN=FX- 是富士施乐真实特征）
+        ({"tls_subject": "CN=FX-1C7D224333FF"}, "Fuji Xerox", "富士施乐复合机"),
+        ({"http_title": "ApeosPort 3560"}, "Fuji Xerox", "富士施乐 ApeosPort"),
+        ({"http_title": "HP LaserJet M404"}, "HP", "惠普 LaserJet"),
+        ({"http_title": "Canon imageRUNNER 2530"}, "Canon", "佳能 imageRUNNER"),
+        # NAS
+        ({"http_title": "Synology DiskStation"}, "Synology", "群晖 DiskStation"),
+        ({"http_title": "QNAP Turbo NAS"}, "QNAP", "威联通 Turbo NAS"),
+        # 带外管理
+        ({"http_title": "Integrated Lights-Out 4"}, "HPE", "HPE iLO"),
+        ({"http_title": "Integrated Dell Remote Access Controller"}, "Dell", "Dell iDRAC"),
+        # 国产安全设备
+        ({"http_title": "深信服 SSL VPN"}, "深信服", "深信服 SSL VPN"),
+        ({"http_title": "天融信防火墙"}, "天融信", "天融信防火墙"),
+        ({"http_title": "绿盟科技"}, "绿盟", "绿盟设备"),
+        ({"http_title": "Hillstone 安全网关"}, "Hillstone", "山石"),
+        ({"http_title": "H3C S5130"}, "H3C", "新华三设备"),
+        # 监控
+        ({"http_title": "Hikvision IP Camera"}, "Hikvision", "海康威视"),
+    ],
+)
 def test_extended_signatures(field, expect_vendor, expect_product):
     svc = _svc(**field)
     res = classify([svc], [80])

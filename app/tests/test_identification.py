@@ -1,4 +1,5 @@
 """设备识别与存活判定测试 —— 全部基于本机网段的实测数据。"""
+
 from p2s.core.discovery import Service
 from p2s.core.identification import assess_liveness, classify, detect_noise_ports
 from p2s.core.signatures import SIGNATURES, T
@@ -6,8 +7,16 @@ from p2s.core.signatures import SIGNATURES, T
 
 # ---------- 存活判定 ----------
 def _http(port=80, status=200, server=None, title=None, tls=None, cookie=None, path=None):
-    return Service(port=port, proto="http", http_status=status, server=server,
-                   http_title=title, tls_subject=tls, cookie=cookie, matched_path=path)
+    return Service(
+        port=port,
+        proto="http",
+        http_status=status,
+        server=server,
+        http_title=title,
+        tls_subject=tls,
+        cookie=cookie,
+        matched_path=path,
+    )
 
 
 def test_tarpit_ports_are_not_alive():
@@ -77,8 +86,12 @@ def test_nac_title_beats_generic_server_header():
 def test_jiepu_waf_title_wins_and_names_vendor():
     """实测 192.168.1.225：标题『捷普WEB应用防火墙』+ Server: Jump_server。"""
     svcs = [
-        _http(port=2000, server="Jump_server", title="捷普WEB应用防火墙",
-              tls="1.2.840.113549.1.9.1=jump@yanfa.net.cn,CN=server,OU=yanfa,O=jump,ST=shan'xi,C=CN"),
+        _http(
+            port=2000,
+            server="Jump_server",
+            title="捷普WEB应用防火墙",
+            tls="1.2.840.113549.1.9.1=jump@yanfa.net.cn,CN=server,OU=yanfa,O=jump,ST=shan'xi,C=CN",
+        ),
     ]
     r = classify(svcs, [22, 2000])
     assert r.device_type == T.WAF
@@ -97,8 +110,12 @@ def test_real_jumpserver_by_brand():
 def test_oui_never_becomes_device_vendor():
     """MAC OUI 只说明网卡厂商。实测 8c:1c:da 被 OUI 表标成 Sangfor，
     但设备是捷普 —— 不能让 OUI 覆盖/冒充设备品牌。"""
-    r = classify([_http(port=443, tls="CN=server,O=company,C=CN")], [443],
-                 mac="8c1cda44ca4d", mac_vendor="深信服 Sangfor")
+    r = classify(
+        [_http(port=443, tls="CN=server,O=company,C=CN")],
+        [443],
+        mac="8c1cda44ca4d",
+        mac_vendor="深信服 Sangfor",
+    )
     assert r.vendor != "深信服 Sangfor"
     assert r.vendor == ""
     assert any("网卡厂商" in e for e in r.evidence)
@@ -187,5 +204,6 @@ def test_signature_ids_unique():
 
 def test_every_signature_has_type():
     from p2s.core.signatures import TYPE_LABELS
+
     for s in SIGNATURES:
         assert s.dtype in TYPE_LABELS, s

@@ -14,6 +14,7 @@
 
 用法：python scripts/check_payload_literals.py [目录] [--include-docs]
 """
+
 from __future__ import annotations
 
 import re
@@ -29,8 +30,8 @@ DANGEROUS = (
 # 完整 webshell：开标签（<?php / <?= / <?）... 危险函数 ... 结束标签
 # 用 [\s\S] 而不是 . 是为了覆盖跨行写法；限制长度避免把整篇文档串起来。
 ONE_LINER = re.compile(
-    r"<\?(?:php|=)?"                 # PHP 开标签（长/短/短输出）
-    r"(?:(?!\?>)[\s\S]){0,400}?"     # 中间内容，遇到 ?> 立即停
+    r"<\?(?:php|=)?"  # PHP 开标签（长/短/短输出）
+    r"(?:(?!\?>)[\s\S]){0,400}?"  # 中间内容，遇到 ?> 立即停
     r"\b" + DANGEROUS + r"\b"
     r"(?:(?!\?>)[\s\S]){0,400}?"
     r"\?>",
@@ -50,7 +51,7 @@ def scan_text(text: str) -> list[str]:
     """返回命中列表（含行号）。整篇扫描，能覆盖跨行拼写的载荷。"""
     hits: list[str] = []
     for m in ONE_LINER.finditer(text):
-        snippet = re.sub(r"\s+", " ", text[m.start():m.end()])[:120]
+        snippet = re.sub(r"\s+", " ", text[m.start() : m.end()])[:120]
         hits.append(f"L{_line_of(text, m.start())}: {snippet}")
     return hits
 

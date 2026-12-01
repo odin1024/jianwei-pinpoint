@@ -7,6 +7,7 @@
 
 另提供行为关联（behavioral correlation）：单条规则命中是"证据"，多条按攻击链组合是"判定"。
 """
+
 from __future__ import annotations
 
 import json
@@ -21,7 +22,7 @@ from .redact import redact
 from .rules import RULES, SEVERITY_ORDER, Rule
 
 _CLF_RE = re.compile(
-    r'^(?P<ip>\S+)\s+\S+\s+(?P<ident>\S+)\s+\[(?P<ts>[^\]]+)\]\s+'
+    r"^(?P<ip>\S+)\s+\S+\s+(?P<ident>\S+)\s+\[(?P<ts>[^\]]+)\]\s+"
     r'"(?P<method>[A-Z]+)\s+(?P<uri>\S+)(?:\s+(?P<proto>[^"]+))?"\s+'
     r'(?P<status>\d{3})\s+(?P<size>\S+)(?:\s+"(?P<referer>[^"]*)"\s+"(?P<ua>[^"]*)")?'
 )
@@ -134,8 +135,10 @@ def parse_line(line: str) -> LogRecord | None:
 
     # 3) KV
     if "=" in line:
-        pairs = {m2.group("key"): (m2.group("q") if m2.group("q") is not None else m2.group("v"))
-                 for m2 in _KV_RE.finditer(line)}
+        pairs = {
+            m2.group("key"): (m2.group("q") if m2.group("q") is not None else m2.group("v"))
+            for m2 in _KV_RE.finditer(line)
+        }
         if pairs:
             return _from_kv(pairs, line)
 
@@ -190,13 +193,45 @@ def _from_json(obj: dict, raw: str) -> LogRecord:
     rhdrs = _first(obj, "response_headers", "resp_headers", "headers_out")
     if isinstance(rhdrs, dict):
         rec.resp_headers = {str(k).lower(): str(v) for k, v in rhdrs.items()}
-    rec.extra = {k: v for k, v in obj.items() if k not in
-                 {"time", "timestamp", "remote_addr", "client_ip", "ip", "request_method", "method",
-                  "request_uri", "uri", "url", "status", "response_code", "status_code",
-                  "body_bytes_sent", "bytes", "size", "http_user_agent", "user_agent", "ua",
-                  "http_referer", "referer", "request_body", "body", "req_body",
-                  "response_body", "resp_body", "request_headers", "req_headers", "headers_in",
-                  "response_headers", "resp_headers", "headers_out"}}
+    rec.extra = {
+        k: v
+        for k, v in obj.items()
+        if k
+        not in {
+            "time",
+            "timestamp",
+            "remote_addr",
+            "client_ip",
+            "ip",
+            "request_method",
+            "method",
+            "request_uri",
+            "uri",
+            "url",
+            "status",
+            "response_code",
+            "status_code",
+            "body_bytes_sent",
+            "bytes",
+            "size",
+            "http_user_agent",
+            "user_agent",
+            "ua",
+            "http_referer",
+            "referer",
+            "request_body",
+            "body",
+            "req_body",
+            "response_body",
+            "resp_body",
+            "request_headers",
+            "req_headers",
+            "headers_in",
+            "response_headers",
+            "resp_headers",
+            "headers_out",
+        }
+    }
     return rec
 
 
@@ -255,7 +290,9 @@ def iter_records(lines: Iterable[str]) -> Iterator[LogRecord]:
 # 规则匹配
 # --------------------------------------------------------------------------
 
-_FILENAME_RE = re.compile(r"""filename\s*=\s*"(?P<v1>[^"]*)"|filename\*\s*=\s*"(?P<v3>[^"]*)"|filename\*\s*=\s*[^\s]*''\s*(?P<v2>[^"\r\n]*)""")
+_FILENAME_RE = re.compile(
+    r"""filename\s*=\s*"(?P<v1>[^"]*)"|filename\*\s*=\s*"(?P<v3>[^"]*)"|filename\*\s*=\s*[^\s]*''\s*(?P<v2>[^"\r\n]*)"""
+)
 _SERIALIZED_RE = re.compile(r"\|(?:O|C|a|r):\d+:")
 _PHP_CODE_RE = re.compile(r"<\?(?:php|=)")
 _SESSION_PATH_RE = re.compile(r"(?:/|^)(?:sess_|sess_)|sess_[A-Za-z0-9]{8,}")
@@ -424,6 +461,7 @@ def _detect_probe_bursts(
                 best = j - i
                 best_span = (times[j - 1] - t0).total_seconds()
         if best >= threshold:
-            out.append({"ip": ip, "count": best, "window": window_seconds, "span": best_span,
-                        "threshold": threshold})
+            out.append(
+                {"ip": ip, "count": best, "window": window_seconds, "span": best_span, "threshold": threshold}
+            )
     return out

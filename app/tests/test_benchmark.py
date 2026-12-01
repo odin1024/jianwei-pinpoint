@@ -3,6 +3,7 @@
 不联网、不需要容器 —— 只校验数据本身的自洽性。
 真实评测见 `scripts/run_benchmark.py`（需目标可达）。
 """
+
 from __future__ import annotations
 
 import json
@@ -33,7 +34,8 @@ def test_bench_is_symmetric(bench) -> None:
     vuln = [c for c in bench["cases"] if not c["truth"]["patched"]]
     patched = [c for c in bench["cases"] if c["truth"]["patched"]]
     assert len(vuln) == len(patched), (
-        f"未补丁 {len(vuln)} 个 / 已补丁 {len(patched)} 个，不对称会让指标失去意义")
+        f"未补丁 {len(vuln)} 个 / 已补丁 {len(patched)} 个，不对称会让指标失去意义"
+    )
 
 
 def test_bench_covers_all_branches(bench) -> None:
@@ -56,4 +58,5 @@ def test_truth_matches_known_fixed_releases(bench) -> None:
         expected = "patched" if c["truth"]["patched"] else "vulnerable"
         assert v.status == expected, (
             f"{c['id']}: 真相写 patched={c['truth']['patched']}，"
-            f"但 {c['truth']['php_version']} 按基线是 {v.status}")
+            f"但 {c['truth']['php_version']} 按基线是 {v.status}"
+        )

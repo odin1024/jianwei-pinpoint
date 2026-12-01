@@ -4,6 +4,7 @@
 `from .deps import *` 掩盖，只有真的发起一次 kind=host 任务才会暴露 NameError。
 这里直接跑完整任务，确保"点立即检测"不会再失败。
 """
+
 from __future__ import annotations
 
 import time

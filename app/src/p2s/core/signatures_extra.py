@@ -26,8 +26,7 @@ EXTRA_LABELS = {
 
 
 def _s(field: str, needle: str, dtype: str, vendor: str, product: str, weight: float) -> Sig:
-    return Sig(field=field, needle=needle.lower(), dtype=dtype, vendor=vendor,
-               product=product, weight=weight)
+    return Sig(field=field, needle=needle.lower(), dtype=dtype, vendor=vendor, product=product, weight=weight)
 
 
 EXTRA_SIGNATURES: tuple = (
@@ -40,7 +39,6 @@ EXTRA_SIGNATURES: tuple = (
     _s(Field.JS, "捷普管控平台", T.APPLIANCE, "捷普", "捷普管控平台（静态资源）", 4.5),
     _s(Field.JS, "捷普sslvpn", T.VPN, "捷普", "捷普 SSL VPN（静态资源）", 5.0),
     _s(Field.JS, "捷普运维审计", T.BASTION, "捷普", "捷普运维审计（静态资源）", 5.0),
-
     # ==================== 打印 / 复合机 ====================
     # 证书 CN 前缀是厂商真实使用的缩写（FX = Fuji Xerox，实测 ApeosPort 3560）
     _s(Field.CERT_CN, "fx-", T.PRINTER, "Fuji Xerox", "富士施乐复合机", 8.0),
@@ -60,7 +58,6 @@ EXTRA_SIGNATURES: tuple = (
     _s(Field.TITLE, "konica minolta", T.PRINTER, "Konica Minolta", "柯尼卡美能达复合机", 8.5),
     _s(Field.TITLE, "lexmark", T.PRINTER, "Lexmark", "利盟打印机", 8.0),
     # 注意：'xerox' 不单独匹配 BODY，避免命中"xerox 兼容"等文本
-
     # ==================== NAS / 存储 ====================
     _s(Field.TITLE, "synology diskstation", T.STORAGE, "Synology", "群晖 DiskStation", 9.0),
     _s(Field.TITLE, "synology", T.STORAGE, "Synology", "群晖 NAS", 8.0),
@@ -71,22 +68,19 @@ EXTRA_SIGNATURES: tuple = (
     _s(Field.TITLE, "truenas", T.STORAGE, "iXsystems", "TrueNAS", 9.0),
     _s(Field.TITLE, "freenas", T.STORAGE, "iXsystems", "FreeNAS", 9.0),
     _s(Field.TITLE, "netapp", T.STORAGE, "NetApp", "NetApp 存储", 8.5),
-
     # ==================== 带外管理 ====================
     _s(Field.TITLE, "integrated lights-out", T.IBMC, "HPE", "HPE iLO", 9.0),
-    _s(Field.BODY, "ilo", T.IBMC, "HPE", "HPE iLO", 5.0),          # 短词，低权重
+    _s(Field.BODY, "ilo", T.IBMC, "HPE", "HPE iLO", 5.0),  # 短词，低权重
     _s(Field.TITLE, "integrated dell remote access controller", T.IBMC, "Dell", "Dell iDRAC", 9.0),
     _s(Field.TITLE, "idrac", T.IBMC, "Dell", "Dell iDRAC", 8.5),
     _s(Field.BODY, "idrac", T.IBMC, "Dell", "Dell iDRAC", 6.0),
     _s(Field.TITLE, "supermicro", T.IBMC, "Supermicro", "Supermicro BMC", 7.5),
     _s(Field.TITLE, "imm", T.IBMC, "Lenovo", "Lenovo IMM", 6.5),
-
     # ==================== 虚拟化 ====================
     _s(Field.TITLE, "vmware esxi", T.APPLIANCE, "VMware", "VMware ESXi", 9.0),
     _s(Field.BODY, "vmware esxi", T.APPLIANCE, "VMware", "VMware ESXi", 7.0),
     _s(Field.TITLE, "vcenter", T.APPLIANCE, "VMware", "VMware vCenter", 8.5),
     _s(Field.TITLE, "proxmox", T.APPLIANCE, "Proxmox", "Proxmox VE", 9.0),
-
     # ==================== 研发 / 运维平台 ====================
     _s(Field.TITLE, "jenkins", T.WEBAPP, "Jenkins", "Jenkins", 8.5),
     _s(Field.TITLE, "gitlab", T.WEBAPP, "GitLab", "GitLab", 9.0),
@@ -100,13 +94,11 @@ EXTRA_SIGNATURES: tuple = (
     _s(Field.TITLE, "plesk", T.WEBAPP, "Plesk", "Plesk", 9.0),
     _s(Field.TITLE, "宝塔", T.WEBAPP, "宝塔", "宝塔面板", 8.5),
     _s(Field.BODY, "bt.cn", T.WEBAPP, "宝塔", "宝塔面板", 6.5),
-
     # ==================== 视频监控 ====================
     _s(Field.TITLE, "hikvision", T.CAMERA, "Hikvision", "海康威视设备", 8.5),
     _s(Field.BODY, "hikvision", T.CAMERA, "Hikvision", "海康威视设备", 6.5),
     _s(Field.TITLE, "dahua", T.CAMERA, "Dahua", "大华设备", 8.5),
     _s(Field.BODY, "dahua", T.CAMERA, "Dahua", "大华设备", 6.0),
-
     # ==================== 国产网络安全设备 ====================
     _s(Field.TITLE, "深信服", T.APPLIANCE, "深信服", "深信服设备", 8.5),
     _s(Field.BODY, "sangfor", T.APPLIANCE, "深信服", "深信服设备", 7.0),

@@ -18,6 +18,7 @@
 `.gitattributes` 只能管换行符，管不住"内容是不是乱码"。
 乱码必须在**内容层面**判断——这只能在 Python 里做。
 """
+
 from __future__ import annotations
 
 import json
@@ -51,8 +52,9 @@ MAX_FILE_KB = 1200
 
 
 def _tracked() -> list[str]:
-    r = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if r.returncode != 0:
         pytest.skip("git 不可用")
     return [x for x in r.stdout.splitlines() if x.strip()]
@@ -73,8 +75,8 @@ def test_lock_file_has_no_bom() -> None:
     raw = _read("app/requirements.lock.txt")
     assert raw is not None, "锁文件不存在"
     assert not raw.startswith(b"\xef\xbb\xbf"), (
-        "锁文件带 UTF-8 BOM —— 用 PowerShell 写文件时会顺带加进来，"
-        "请用 Python 写文本或显式指定无 BOM 编码")
+        "锁文件带 UTF-8 BOM —— 用 PowerShell 写文件时会顺带加进来，请用 Python 写文本或显式指定无 BOM 编码"
+    )
 
 
 def _looks_like_mojibake(text: str) -> list[tuple[int, str]]:
@@ -160,14 +162,18 @@ def test_lock_file_is_valid_utf8_without_mojibake() -> None:
     assert not bad, (
         "锁文件出现乱码（UTF-8 被按 GBK 写入的痕迹）：\n"
         + "\n".join(f"  行 {i}: {line[:80]}" for i, line in bad[:5])
-        + "\n这类损坏无法机械还原，只能按语义重写。")
+        + "\n这类损坏无法机械还原，只能按语义重写。"
+    )
 
 
 def test_lock_file_has_no_duplicate_packages() -> None:
     """锁文件里同一个包不能出现两次。"""
     text = (_read("app/requirements.lock.txt") or b"").decode("utf-8")
-    names = [ln.split("==")[0].strip().lower() for ln in text.splitlines()
-             if "==" in ln and not ln.strip().startswith("#")]
+    names = [
+        ln.split("==")[0].strip().lower()
+        for ln in text.splitlines()
+        if "==" in ln and not ln.strip().startswith("#")
+    ]
     dupes = {n for n in names if names.count(n) > 1}
     assert not dupes, f"锁文件有重复条目：{sorted(dupes)}"
 
@@ -181,8 +187,8 @@ def test_lock_file_contains_test_dependencies() -> None:
     text = (_read("app/requirements.lock.txt") or b"").decode("utf-8")
     for pkg in ("pytest", "ruff", "pytest-timeout"):
         assert f"{pkg}==" in text, (
-            f"锁文件缺少 {pkg} —— CI 只执行 pip install -r requirements.lock.txt，"
-            f"缺了它 CI 会失败")
+            f"锁文件缺少 {pkg} —— CI 只执行 pip install -r requirements.lock.txt，缺了它 CI 会失败"
+        )
 
 
 # ---------------------------------------------------------------- 残留文件
@@ -195,16 +201,17 @@ def test_no_unexpected_log_files() -> None:
     bad = [f for f in _tracked() if f.lower().endswith(".log") and f not in LOG_ALLOWLIST]
     assert not bad, (
         f"仓库里有未列入白名单的 .log（调试残留）：{bad}\n"
-        f"确属样例请加进 test_repo_hygiene.LOG_ALLOWLIST 并说明用途")
+        f"确属样例请加进 test_repo_hygiene.LOG_ALLOWLIST 并说明用途"
+    )
 
 
 def test_no_editor_backup_files() -> None:
     """不该有编辑器/工具的备份与临时文件。"""
     patterns = (".orig", ".rej", ".bak", ".swp", ".swo", "~")
     bad = [
-        f for f in _tracked()
-        if f.endswith(patterns) or f.endswith("~")
-        or ".pytest_cache" in f or "__pycache__" in f
+        f
+        for f in _tracked()
+        if f.endswith(patterns) or f.endswith("~") or ".pytest_cache" in f or "__pycache__" in f
     ]
     assert not bad, f"仓库里有备份/临时文件：{bad}"
 
@@ -221,7 +228,7 @@ def test_no_zero_byte_tracked_files() -> None:
         if raw is None or len(raw) != 0:
             continue
         if Path(f).name == "__init__.py":
-            continue          # 包标记文件，空是对的
+            continue  # 包标记文件，空是对的
         empty.append(f)
     assert not empty, f"仓库里有 0 字节文件：{empty}"
 
@@ -242,7 +249,8 @@ def test_no_oversized_files() -> None:
             big.append((f, round(kb)))
     assert not big, (
         f"以下文件超过 {MAX_FILE_KB} KB：{big}\n"
-        f"原始抓取类归档请精简字段（如 NVD JSON 只保留需要的 CVE 与字段）")
+        f"原始抓取类归档请精简字段（如 NVD JSON 只保留需要的 CVE 与字段）"
+    )
 
 
 def test_nvd_archive_keeps_target_cves() -> None:
@@ -270,8 +278,23 @@ def test_text_files_have_consistent_encoding() -> None:
 
     检查范围排除二进制文件 —— 用内容嗅探判断，不靠扩展名。
     """
-    text_suffixes = {".py", ".md", ".txt", ".yml", ".yaml", ".toml", ".json",
-                     ".js", ".css", ".html", ".sql", ".sh", ".cfg", ".ini", ".ps1"}
+    text_suffixes = {
+        ".py",
+        ".md",
+        ".txt",
+        ".yml",
+        ".yaml",
+        ".toml",
+        ".json",
+        ".js",
+        ".css",
+        ".html",
+        ".sql",
+        ".sh",
+        ".cfg",
+        ".ini",
+        ".ps1",
+    }
     bad = []
     for f in _tracked():
         p = ROOT / f
@@ -281,7 +304,7 @@ def test_text_files_have_consistent_encoding() -> None:
         if not raw:
             continue
         if b"\x00" in raw[:8000]:
-            continue                      # 二进制，跳过
+            continue  # 二进制，跳过
         if p.suffix.lower() not in text_suffixes:
             continue
         try:
@@ -309,4 +332,5 @@ def test_bom_only_where_needed() -> None:
     assert not offenders, (
         f"以下文件带 BOM，但不属于允许清单（.ps1）：{offenders}\n"
         f"用 PowerShell 写文本时会自动加 BOM —— 请改用 Python 或 "
-        f"`Set-Content -Encoding utf8NoBOM`")
+        f"`Set-Content -Encoding utf8NoBOM`"
+    )

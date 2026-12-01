@@ -1,4 +1,5 @@
 """发现引擎的基础契约测试（分类逻辑见 test_identification.py）。"""
+
 import socket
 import threading
 
@@ -18,9 +19,9 @@ from p2s.core.discovery import (
 
 def test_port_tables_are_disjoint_and_sane():
     assert 443 in WEB_HTTPS_PORTS
-    assert 443 not in WEB_HTTP_PORTS      # 443 必须走 TLS，避免明文打 TLS 端口被回 400
+    assert 443 not in WEB_HTTP_PORTS  # 443 必须走 TLS，避免明文打 TLS 端口被回 400
     assert 80 in WEB_HTTP_PORTS
-    assert 2000 in AMBIGUOUS_WEB_PORTS     # 安全设备管理端口，协议不固定
+    assert 2000 in AMBIGUOUS_WEB_PORTS  # 安全设备管理端口，协议不固定
     assert len(FULL_PORT_SET) > 50
     assert len(set(FULL_PORT_SET)) == len(FULL_PORT_SET)
     assert set(FAST_PORT_SET) <= set(FULL_PORT_SET)
@@ -28,8 +29,8 @@ def test_port_tables_are_disjoint_and_sane():
 
 def test_path_ladder_covers_observed_login_paths():
     assert "/" in PATH_LADDER
-    assert "/login.html" in PATH_LADDER        # 华为 iBMC
-    assert "/simple/view/login.html" in PATH_LADDER   # 华为 Quidway 交换机
+    assert "/login.html" in PATH_LADDER  # 华为 iBMC
+    assert "/simple/view/login.html" in PATH_LADDER  # 华为 Quidway 交换机
 
 
 def test_ua_ladder_starts_with_realistic_browser():

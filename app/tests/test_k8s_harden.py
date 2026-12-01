@@ -1,4 +1,5 @@
 """K8s 加固产物测试。"""
+
 from __future__ import annotations
 
 import re
@@ -38,10 +39,16 @@ def test_networkpolicy_denies_by_default() -> None:
 
 def test_workload_patch_covers_key_fields() -> None:
     y = K.build_workload_patch("p2s-test").content
-    for field in ("runAsNonRoot: true", "allowPrivilegeEscalation: false",
-                  "readOnlyRootFilesystem: true", "privileged: false",
-                  "automountServiceAccountToken: false",
-                  "seccompProfile:", "limits:", "drop:"):
+    for field in (
+        "runAsNonRoot: true",
+        "allowPrivilegeEscalation: false",
+        "readOnlyRootFilesystem: true",
+        "privileged: false",
+        "automountServiceAccountToken: false",
+        "seccompProfile:",
+        "limits:",
+        "drop:",
+    ):
         assert field in y, f"补丁缺少 {field}"
 
 

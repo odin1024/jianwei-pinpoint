@@ -1,14 +1,15 @@
 """p2s 命令行入口。
 
-    p2s discover --host 192.168.1.1 --report out/    # 设备发现（端口/类型/PHP 暴露面）
-    p2s assets   --file hosts.txt --report out/       # 资产测绘 + 版本判定
-    p2s probe    --file hosts.txt --report out/       # 资产测绘 + 主动探测
-    p2s logs     --file access.log --report out/      # 被动日志检测
-    p2s host     --report out/                        # 本地取证
-    p2s ioc      --scan-file sample.txt               # IOC 匹配
-    p2s rules    --format sigma                       # 导出规则
-    p2s serve    --port 18080                          # 启动 Web 控制台
+p2s discover --host 192.168.1.1 --report out/    # 设备发现（端口/类型/PHP 暴露面）
+p2s assets   --file hosts.txt --report out/       # 资产测绘 + 版本判定
+p2s probe    --file hosts.txt --report out/       # 资产测绘 + 主动探测
+p2s logs     --file access.log --report out/      # 被动日志检测
+p2s host     --report out/                        # 本地取证
+p2s ioc      --scan-file sample.txt               # IOC 匹配
+p2s rules    --format sigma                       # 导出规则
+p2s serve    --port 18080                          # 启动 Web 控制台
 """
+
 from __future__ import annotations
 
 import argparse
@@ -59,19 +60,25 @@ def _emit(result: report_mod.ScanResult, outdir: str | None, quiet: bool) -> Non
                 print(f"  [离线    ] {a.get('host')}  无有效协议响应（不计入台账）")
                 continue
             if a.get("host"):
-                print(f"  [{a.get('risk','-'):8}] {a.get('host')}  {a.get('device_label')}  "
-                      f"产品={a.get('product') or '-'}  "
-                      f"PHP={a.get('php_version') or ('无' if a.get('exposure') == 'not_php' else '?')}  "
-                      f"暴露={a.get('exposure')} 置信={a.get('confidence')}")
+                print(
+                    f"  [{a.get('risk', '-'):8}] {a.get('host')}  {a.get('device_label')}  "
+                    f"产品={a.get('product') or '-'}  "
+                    f"PHP={a.get('php_version') or ('无' if a.get('exposure') == 'not_php' else '?')}  "
+                    f"暴露={a.get('exposure')} 置信={a.get('confidence')}"
+                )
             else:
                 v = a.get("version_verdict", {})
                 fpx = a.get("fingerprint", {})
-                print(f"  [{a.get('risk','-'):8}] {a.get('url')}  PHP={v.get('version','?')} "
-                      f"SAPI={fpx.get('sapi_label','?')}  版本={v.get('status','?')} 探测={a.get('probe_verdict','?')}")
+                print(
+                    f"  [{a.get('risk', '-'):8}] {a.get('url')}  PHP={v.get('version', '?')} "
+                    f"SAPI={fpx.get('sapi_label', '?')}  版本={v.get('status', '?')} 探测={a.get('probe_verdict', '?')}"
+                )
         for f in result.findings[:20]:
-            print(f"  ! [{f.get('severity')}] {f.get('rule_id')} {f.get('rule_name')} :: {str(f.get('evidence'))[:110]}")
+            print(
+                f"  ! [{f.get('severity')}] {f.get('rule_id')} {f.get('rule_name')} :: {str(f.get('evidence'))[:110]}"
+            )
         if len(result.findings) > 20:
-            print(f"  ... 另有 {len(result.findings)-20} 条命中")
+            print(f"  ... 另有 {len(result.findings) - 20} 条命中")
     if outdir:
         d = Path(outdir)
         d.mkdir(parents=True, exist_ok=True)
@@ -91,9 +98,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
         hosts.extend(_expand_cidr(args.cidr))
     hosts = [h for h in hosts if h]
 
-    res = report_mod.ScanResult(
-        scan_id=f"disc-{uuid.uuid4().hex[:10]}", kind="discover", started_at=_now()
-    )
+    res = report_mod.ScanResult(scan_id=f"disc-{uuid.uuid4().hex[:10]}", kind="discover", started_at=_now())
     res.target_count = len(hosts)
     for h in hosts:
         prof = discovery.discover(
@@ -111,12 +116,17 @@ def cmd_discover(args: argparse.Namespace) -> int:
         by_type: dict[str, int] = {}
         for a in res.assets:
             by_type[a.get("device_label", "?")] = by_type.get(a.get("device_label", "?"), 0) + 1
-        print("  设备类型分布: " + ("  ".join(f"{k}×{v}" for k, v in sorted(by_type.items(), key=lambda x: -x[1])) or "-"))
+        print(
+            "  设备类型分布: "
+            + ("  ".join(f"{k}×{v}" for k, v in sorted(by_type.items(), key=lambda x: -x[1])) or "-")
+        )
         for a in res.assets:
             mark = {"critical": "[!]", "medium": "[~]", "low": "[ ]"}.get(a.get("risk", ""), "[?]")
-            print(f"  {mark} {a.get('host'):<24} {a.get('device_label'):<22} "
-                  f"PHP={a.get('php_version') or ('无' if a.get('exposure') == 'not_php' else '?')} "
-                  f"暴露={a.get('exposure')} 置信={a.get('confidence')}")
+            print(
+                f"  {mark} {a.get('host'):<24} {a.get('device_label'):<22} "
+                f"PHP={a.get('php_version') or ('无' if a.get('exposure') == 'not_php' else '?')} "
+                f"暴露={a.get('exposure')} 置信={a.get('confidence')}"
+            )
             print(f"        端口: {a.get('open_ports')}")
             for ev in a.get("evidence", [])[:6]:
                 print(f"        · {ev}")
@@ -155,8 +165,11 @@ def cmd_assets(args: argparse.Namespace) -> int:
         host_only = h.split("://")[-1].split("/")[0].split(":")[0]
         # 与 Web 控制台共用同一引擎：同样的存活判定、同样的设备分类
         prof = discovery.discover(
-            host_only, timeout=args.timeout, http_timeout=max(args.timeout * 3, 6.0),
-            deep=not args.quick, arp=arp,
+            host_only,
+            timeout=args.timeout,
+            http_timeout=max(args.timeout * 3, 6.0),
+            deep=not args.quick,
+            arp=arp,
         )
         res.assets.append(prof.to_dict())
         for e in prof.errors:
@@ -186,6 +199,7 @@ def cmd_logs(args: argparse.Namespace) -> int:
     for r in records:
         fields |= r.fields()
     from .core.rules import coverage_report
+
     res.coverage = coverage_report(fields)
     findings = logscan.scan_records(records)
     res.findings = [f.to_dict() for f in findings]
@@ -202,17 +216,19 @@ def cmd_host(args: argparse.Namespace) -> int:
     res.host_reports = [rep.to_dict()]
     # 把主机侧的可疑痕迹也映射成 findings
     for a in rep.artifacts:
-        res.findings.append({
-            "rule_id": "P2S-HOST-001",
-            "rule_name": f"主机侧痕迹: {a.kind}",
-            "severity": a.severity,
-            "dimension": "host",
-            "cves": ["CVE-2026-109618", "CVE-2026-109619"],
-            "ts": rep.checked_at,
-            "ip": rep.hostname,
-            "uri": a.path,
-            "evidence": a.detail,
-        })
+        res.findings.append(
+            {
+                "rule_id": "P2S-HOST-001",
+                "rule_name": f"主机侧痕迹: {a.kind}",
+                "severity": a.severity,
+                "dimension": "host",
+                "cves": ["CVE-2026-109618", "CVE-2026-109619"],
+                "ts": rep.checked_at,
+                "ip": rep.hostname,
+                "uri": a.path,
+                "evidence": a.detail,
+            }
+        )
     _emit(res, args.report, args.quiet)
     return 0
 
@@ -265,7 +281,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         from .console.app import app
     except ImportError as exc:
-        print(f"缺少 Web 控制台依赖，请先安装: pip install -e \".[console]\"  ({exc})", file=sys.stderr)
+        print(f'缺少 Web 控制台依赖，请先安装: pip install -e ".[console]"  ({exc})', file=sys.stderr)
         return 2
     port = args.port
     if _port_in_use(args.host, port):
@@ -282,8 +298,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
             return 3
 
     print(f"p2s 控制台已启动: http://{args.host}:{port}", file=sys.stderr)
-    print("  首次访问需要输入口令（环境变量 P2S_CONSOLE_PASSWORD；未设置时启动日志里有随机口令）",
-          file=sys.stderr)
+    print(
+        "  首次访问需要输入口令（环境变量 P2S_CONSOLE_PASSWORD；未设置时启动日志里有随机口令）",
+        file=sys.stderr,
+    )
     print("按 Ctrl+C 退出", file=sys.stderr)
     uvicorn.run(app, host=args.host, port=port, log_level="info")
     return 0
@@ -364,8 +382,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 与 p2s-agent 等价：刚安装完还没重新生成 entry point 时也能跑
     sp = sub.add_parser("agent", help="主机侧 Agent（等同 p2s-agent）")
-    sp.add_argument("agent_args", nargs=argparse.REMAINDER,
-                    help="透传给 Agent 的参数，例如 --console http://x:18080 --token xxx")
+    sp.add_argument(
+        "agent_args",
+        nargs=argparse.REMAINDER,
+        help="透传给 Agent 的参数，例如 --console http://x:18080 --token xxx",
+    )
     sp.set_defaults(func=cmd_agent)
     return p
 
@@ -381,13 +402,16 @@ def cmd_prune(args: argparse.Namespace) -> int:
     from .core.retention import default_data_dir, prune_scans, prune_uploads
 
     data = default_data_dir()
-    r = prune_scans(data / "scans", keep=args.keep, min_age_days=args.days,
-                    apply=args.apply, max_total=args.max_total)
+    r = prune_scans(
+        data / "scans", keep=args.keep, min_age_days=args.days, apply=args.apply, max_total=args.max_total
+    )
     u = prune_uploads(data / "uploads", max_age_days=args.upload_days, apply=args.apply)
     mode = "已删除" if args.apply else "可删除（预览，加 --apply 才真删）"
-    print(f"扫描报告：重复清理 {r['removed']} 组，超上限裁剪 {r.get('capped', 0)} 份，"
-          f"保留分组 {r['kept_groups']}（keep={args.keep}, days={args.days}, "
-          f"max={args.max_total}）")
+    print(
+        f"扫描报告：重复清理 {r['removed']} 组，超上限裁剪 {r.get('capped', 0)} 份，"
+        f"保留分组 {r['kept_groups']}（keep={args.keep}, days={args.days}, "
+        f"max={args.max_total}）"
+    )
     print(f"上传文件：{u['removed']} / {u['scanned']} 个超过 {args.upload_days} 天")
     print(f"模式：{mode}")
     return 0
@@ -424,4 +448,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

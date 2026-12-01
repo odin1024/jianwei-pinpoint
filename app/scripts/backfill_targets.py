@@ -6,6 +6,7 @@
   · url：用资产 url
 这个回填是**尽力而为**，不假装还原了原始参数。
 """
+
 from __future__ import annotations
 
 import json
@@ -53,9 +54,11 @@ def guess_label(d: dict) -> str:
 
 
 def build(d: dict) -> report_mod.ScanResult:
-    res = report_mod.ScanResult(scan_id=d.get("scan_id") or "x",
-                                kind=d.get("kind") or "discover",
-                                started_at=d.get("started_at") or "")
+    res = report_mod.ScanResult(
+        scan_id=d.get("scan_id") or "x",
+        kind=d.get("kind") or "discover",
+        started_at=d.get("started_at") or "",
+    )
     res.assets = d.get("assets") or []
     res.findings = d.get("findings") or []
     res.target_count = d.get("target_count") or 0
@@ -82,13 +85,15 @@ def prune_dupes(apply: bool = False) -> int:
     for files in groups.values():
         if len(files) <= 1:
             continue
-        for f in files[:-1]:                     # 保留最新的一份
+        for f in files[:-1]:  # 保留最新的一份
             removed += 1
             if apply:
                 for ext in (".json", ".md", ".html"):
                     (f.parent / (f.stem + ext)).unlink(missing_ok=True)
     verb = "已删除" if apply else "可删除"
-    print(f"重复清理：{verb} {removed} 份（{len(groups)} 组中 {sum(1 for v in groups.values() if len(v) > 1)} 组有重复）")
+    print(
+        f"重复清理：{verb} {removed} 份（{len(groups)} 组中 {sum(1 for v in groups.values() if len(v) > 1)} 组有重复）"
+    )
     if not apply:
         print("  这是 dry-run；确认后加 --prune 参数执行")
     return removed

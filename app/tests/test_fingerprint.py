@@ -1,4 +1,5 @@
 """指纹技术回归测试：favicon mmh3、页面元数据提取、TLS 取证字段。"""
+
 from __future__ import annotations
 
 from p2s.core.discovery import _extract_labels, _mmh3_32, favicon_fingerprints
@@ -44,8 +45,7 @@ def test_generator_meta_fallback():
 
 
 def test_real_title_beats_meta():
-    body = ('<html><head><title>捷普WEB应用防火墙</title>'
-            '<meta name="generator" content="Vue"></head></html>')
+    body = '<html><head><title>捷普WEB应用防火墙</title><meta name="generator" content="Vue"></head></html>'
     title, meta = _extract_labels(body)
     assert title == "捷普WEB应用防火墙"
     assert meta == "Vue"
@@ -60,5 +60,5 @@ def test_h1_fallback_when_no_title_no_meta():
 def test_generic_title_without_meta_is_kept():
     body = "<html><head><title>登录</title></head></html>"
     title, meta = _extract_labels(body)
-    assert title == "登录"      # 保留，便于人工判断；但签名不会因此误判
+    assert title == "登录"  # 保留，便于人工判断；但签名不会因此误判
     assert meta is None

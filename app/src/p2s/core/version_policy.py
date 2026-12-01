@@ -6,6 +6,7 @@
 改成三段各 0–9：MINOR 到 9 再加就进 MAJOR，PATCH 到 9 再加就进 MINOR。
 这样版本号永远短、永远可读，且仍保留"改了多少次"的信息（进位即累计）。
 """
+
 from __future__ import annotations
 
 import re
@@ -50,5 +51,4 @@ def bump(version: str, kind: str = "patch") -> str:
 
 def explain(version: str) -> str:
     major, minor, patch = parse(version)
-    return (f"第 {major} 代 · 第 {minor} 个次要版本 · 第 {patch} 个修订"
-            f"（每段上限 {MAX}，满 {MAX + 1} 进位）")
+    return f"第 {major} 代 · 第 {minor} 个次要版本 · 第 {patch} 个修订（每段上限 {MAX}，满 {MAX + 1} 进位）"

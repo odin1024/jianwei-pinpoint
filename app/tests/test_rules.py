@@ -16,25 +16,28 @@ def _payload_code() -> str:
 
 
 def _payload_serialized() -> str:
-    return 'x|O:32:"Monolog' + "\\\\" + 'Handler' + "\\\\" + 'SyslogUdpHandler":13:{}'
+    return 'x|O:32:"Monolog' + "\\\\" + "Handler" + "\\\\" + 'SyslogUdpHandler":13:{}'
 
 
 def _multipart(filename: str = "a", nested: str = "") -> str:
     body = f"--{BOUNDARY}\r\n"
     body += 'Content-Disposition: form-data; name="PHP_SESSION_UPLOAD_PROGRESS"\r\n\r\nx\r\n'
-    body += f'Content-Disposition: form-data; name="f{ nested}"; filename="{filename}"\r\n\r\nZ\r\n'
+    body += f'Content-Disposition: form-data; name="f{nested}"; filename="{filename}"\r\n\r\nZ\r\n'
     body += f"--{BOUNDARY}--\r\n"
     return body
 
 
 def _json_log(**kw) -> str:
     import json
+
     return json.dumps(kw)
 
 
 def test_parse_combined_log():
-    line = ('203.0.113.5 - - [21/Oct/2026:13:34:00 +0000] "POST /upload.php HTTP/1.1" 200 1234 '
-            '"https://example.com/" "curl/8.0"')
+    line = (
+        '203.0.113.5 - - [21/Oct/2026:13:34:00 +0000] "POST /upload.php HTTP/1.1" 200 1234 '
+        '"https://example.com/" "curl/8.0"'
+    )
     rec = parse_line(line)
     assert rec is not None
     assert rec.ip == "203.0.113.5"
@@ -45,9 +48,17 @@ def test_parse_combined_log():
 
 
 def test_parse_json_log():
-    rec = parse_line(_json_log(time_local="2026-10-21T13:34:00+00:00", remote_addr="198.51.100.9",
-                                request_method="POST", request_uri="/x.php", status=500,
-                                body_bytes_sent=0, http_user_agent="php2shell-scan/109618"))
+    rec = parse_line(
+        _json_log(
+            time_local="2026-10-21T13:34:00+00:00",
+            remote_addr="198.51.100.9",
+            request_method="POST",
+            request_uri="/x.php",
+            status=500,
+            body_bytes_sent=0,
+            http_user_agent="php2shell-scan/109618",
+        )
+    )
     assert rec is not None
     assert rec.ip == "198.51.100.9"
     assert rec.status == 500
@@ -55,50 +66,94 @@ def test_parse_json_log():
 
 
 def test_upload_progress_rule_fires():
-    rec = parse_line(_json_log(remote_addr="1.2.3.4", request_method="POST", request_uri="/a.php",
-                               status=200, request_body=_multipart()))
+    rec = parse_line(
+        _json_log(
+            remote_addr="1.2.3.4",
+            request_method="POST",
+            request_uri="/a.php",
+            status=200,
+            request_body=_multipart(),
+        )
+    )
     assert rec is not None and rec.body
     ids = {f.rule_id for f in scan_records([rec])}
     assert "P2S-REQ-001" in ids
 
 
 def test_php_code_in_filename_rule():
-    rec = parse_line(_json_log(remote_addr="1.2.3.4", request_method="POST", request_uri="/a.php",
-                               status=200, request_body=_multipart(filename=_payload_code())))
+    rec = parse_line(
+        _json_log(
+            remote_addr="1.2.3.4",
+            request_method="POST",
+            request_uri="/a.php",
+            status=200,
+            request_body=_multipart(filename=_payload_code()),
+        )
+    )
     assert rec is not None
     ids = {f.rule_id for f in scan_records([rec])}
     assert "P2S-REQ-003" in ids
 
 
 def test_serialized_object_in_filename_rule():
-    rec = parse_line(_json_log(remote_addr="1.2.3.4", request_method="POST", request_uri="/a.php",
-                               status=200, request_body=_multipart(filename=_payload_serialized())))
+    rec = parse_line(
+        _json_log(
+            remote_addr="1.2.3.4",
+            request_method="POST",
+            request_uri="/a.php",
+            status=200,
+            request_body=_multipart(filename=_payload_serialized()),
+        )
+    )
     assert rec is not None
     ids = {f.rule_id for f in scan_records([rec])}
     assert "P2S-REQ-004" in ids
 
 
 def test_session_destruction_failed_response_rule():
-    rec = parse_line(_json_log(remote_addr="1.2.3.4", request_method="POST", request_uri="/a.php",
-                               status=500, response_body="Session object destruction failed"))
+    rec = parse_line(
+        _json_log(
+            remote_addr="1.2.3.4",
+            request_method="POST",
+            request_uri="/a.php",
+            status=500,
+            response_body="Session object destruction failed",
+        )
+    )
     assert rec is not None
     ids = {f.rule_id for f in scan_records([rec])}
     assert "P2S-RES-002" in ids
 
 
 def test_chunked_multipart_rule():
-    rec = parse_line(_json_log(remote_addr="1.2.3.4", request_method="POST", request_uri="/a.php",
-                               status=200, request_body=_multipart(),
-                               request_headers={"content-type": "multipart/form-data; boundary=xx",
-                                                "transfer-encoding": "chunked"}))
+    rec = parse_line(
+        _json_log(
+            remote_addr="1.2.3.4",
+            request_method="POST",
+            request_uri="/a.php",
+            status=200,
+            request_body=_multipart(),
+            request_headers={
+                "content-type": "multipart/form-data; boundary=xx",
+                "transfer-encoding": "chunked",
+            },
+        )
+    )
     assert rec is not None
     ids = {f.rule_id for f in scan_records([rec])}
     assert "P2S-REQ-006" in ids
 
 
 def test_clean_traffic_produces_no_findings():
-    rec = parse_line(_json_log(remote_addr="1.2.3.4", request_method="GET", request_uri="/index.php",
-                               status=200, http_user_agent="Mozilla/5.0"))
+    rec = parse_line(
+        _json_log(
+            remote_addr="1.2.3.4",
+            request_method="GET",
+            request_uri="/index.php",
+            status=200,
+            http_user_agent="Mozilla/5.0",
+        )
+    )
     assert rec is not None
     assert scan_records([rec]) == []
 

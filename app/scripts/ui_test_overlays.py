@@ -1,4 +1,5 @@
 """用 CDP 真实打开控制台，点击铃铛 / ✕ / 点外部，验证弹层能开能关。"""
+
 from __future__ import annotations
 
 import json
@@ -22,10 +23,18 @@ EDGE = None  # 运行时由 _chrome() 定位（环境变量 P2S_CHROME 可覆盖
 
 def launch() -> subprocess.Popen:
     return subprocess.Popen(
-        [_chrome(), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-         f"--remote-debugging-port={PORT}", "--user-data-dir=" + _udd("prof2"),
-         "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [
+            _chrome(),
+            "--headless=new",
+            "--disable-gpu",
+            "--no-first-run",
+            "--no-default-browser-check",
+            f"--remote-debugging-port={PORT}",
+            "--user-data-dir=" + _udd("prof2"),
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
@@ -71,12 +80,14 @@ def main() -> int:
         c.send("Page.navigate", url=BASE + "/login")
         time.sleep(3)
         # 登录
-        c.eval("""
+        c.eval(
+            """
         (async()=>{
           await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({__CRED__})});
           location.href='/';
-        })()""".replace("{__CRED__}", credentials_json()))
+        })()""".replace("{__CRED__}", credentials_json())
+        )
         time.sleep(4)
         checks = {}
         checks["页面就绪"] = c.eval("!!document.querySelector('#btn-alert')")

@@ -8,6 +8,7 @@
 为什么需要它：此前脚本里写死了 `C:\\Users\\admin\\...` 与
 `C:\\Program Files\\Google\\Chrome\\...`，换一台机器（或 CI）就跑不起来。
 """
+
 from __future__ import annotations
 
 import os
@@ -45,15 +46,15 @@ def _resolve(env_var: str, names: list[str], candidates: list[str], label: str) 
         if Path(c).exists():
             return c
     raise SystemExit(
-        f"找不到 {label}。请安装后用环境变量指定，例如：\n"
-        f'    $env:{env_var} = "<{label} 可执行文件路径>"'
+        f'找不到 {label}。请安装后用环境变量指定，例如：\n    $env:{env_var} = "<{label} 可执行文件路径>"'
     )
 
 
 def chrome() -> str:
     """Chrome / Chromium 路径。"""
-    return _resolve("P2S_CHROME", ["google-chrome", "chromium", "chrome"],
-                    _CHROME_CANDIDATES, "Chrome / Chromium")
+    return _resolve(
+        "P2S_CHROME", ["google-chrome", "chromium", "chrome"], _CHROME_CANDIDATES, "Chrome / Chromium"
+    )
 
 
 def node() -> str:

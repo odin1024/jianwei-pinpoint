@@ -2,6 +2,7 @@
 
 规则：MAJOR.MINOR.PATCH 每段 0–9，满 10 进位。
 """
+
 from __future__ import annotations
 
 import pytest
@@ -41,7 +42,7 @@ def test_normal_bumps() -> None:
 
 def test_bump_never_exceeds_max() -> None:
     v = "1.0.0"
-    for _ in range(200):                 # 连续递增 200 次，任何时刻都不越界
+    for _ in range(200):  # 连续递增 200 次，任何时刻都不越界
         v = VP.bump(v, "patch")
         assert VP.is_valid(v), f"递增过程中出现非法版本 {v}"
 

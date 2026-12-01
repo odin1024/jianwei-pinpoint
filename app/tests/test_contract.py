@@ -5,6 +5,7 @@
   · GET 全量覆盖，写操作只覆盖"校验失败"路径（避免污染真实台账）；
   · 任何一次重构（拆路由、改存储）后跑一遍，结构变了立刻红。
 """
+
 from __future__ import annotations
 
 import pytest
@@ -12,12 +13,29 @@ import pytest
 #: (路径, 期望状态, 必须存在的顶层键)
 CONTRACTS = [
     ("/api/health", 200, {"status", "time", "version"}),
-    ("/api/overview", 200, {
-        "total_assets", "alive", "php_present", "exposed", "patched", "not_php",
-        "unknown", "by_type", "by_exposure", "by_risk", "php_versions",
-        "fixed_releases", "scan_count", "recent_scans", "groups",
-        "changes", "recent_changes",
-    }),
+    (
+        "/api/overview",
+        200,
+        {
+            "total_assets",
+            "alive",
+            "php_present",
+            "exposed",
+            "patched",
+            "not_php",
+            "unknown",
+            "by_type",
+            "by_exposure",
+            "by_risk",
+            "php_versions",
+            "fixed_releases",
+            "scan_count",
+            "recent_scans",
+            "groups",
+            "changes",
+            "recent_changes",
+        },
+    ),
     ("/api/assets", 200, {"assets"}),
     ("/api/php-exposure", 200, {"rows", "fixed_releases"}),
     ("/api/rules", 200, {"count", "rules"}),

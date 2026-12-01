@@ -15,6 +15,7 @@
 | True          | 暴露(vulnerable)   | 误报   |
 | 任意          | unknown            | 待确认 |
 """
+
 from __future__ import annotations
 
 import json
@@ -37,8 +38,7 @@ def evaluate(bench: dict) -> dict:
         acc = case["access"]
         truth = case["truth"]
         try:
-            prof = discovery.discover(acc["host"], ports=[acc["port"]],
-                                      timeout=2.0, http_timeout=8.0)
+            prof = discovery.discover(acc["host"], ports=[acc["port"]], timeout=2.0, http_timeout=8.0)
             got_version = prof.php_version
             if got_version:
                 v = classify(got_version)
@@ -62,15 +62,17 @@ def evaluate(bench: dict) -> dict:
         else:
             outcome = "unknown"
 
-        rows.append({
-            "id": case["id"],
-            "endpoint": case["endpoint"],
-            "truth_version": truth["php_version"],
-            "truth_patched": truth["patched"],
-            "got_version": got_version,
-            "verdict": verdict,
-            "outcome": outcome,
-        })
+        rows.append(
+            {
+                "id": case["id"],
+                "endpoint": case["endpoint"],
+                "truth_version": truth["php_version"],
+                "truth_patched": truth["patched"],
+                "got_version": got_version,
+                "verdict": verdict,
+                "outcome": outcome,
+            }
+        )
 
     n = len(rows) or 1
     correct = sum(1 for r in rows if r["outcome"] == "correct")
@@ -102,18 +104,23 @@ def main() -> int:
 
     print(f"{'用例':16s} {'期望版本':10s} {'实测版本':10s} {'判定':10s} 结果")
     print("-" * 70)
-    label = {"correct": "正确", "false_positive": "误报",
-             "false_negative": "漏报", "unknown": "待确认"}
+    label = {"correct": "正确", "false_positive": "误报", "false_negative": "漏报", "unknown": "待确认"}
     for r in res["rows"]:
-        print(f"{r['id']:16s} {r['truth_version']:10s} {str(r['got_version']):10s} "
-              f"{r['verdict']:10s} {label[r['outcome']]}")
+        print(
+            f"{r['id']:16s} {r['truth_version']:10s} {str(r['got_version']):10s} "
+            f"{r['verdict']:10s} {label[r['outcome']]}"
+        )
 
     s = res["stats"]
     print("\n--- 统计 ---")
-    print(f"  用例 {s['total']} · 正确 {s['correct']} · 误报 {s['false_positive']} · "
-          f"漏报 {s['false_negative']} · 待确认 {s['unknown']}")
-    print(f"  准确率 {s['accuracy']*100:.1f}%  误报率 {s['fp_rate']*100:.1f}%  "
-          f"漏报率 {s['fn_rate']*100:.1f}%")
+    print(
+        f"  用例 {s['total']} · 正确 {s['correct']} · 误报 {s['false_positive']} · "
+        f"漏报 {s['false_negative']} · 待确认 {s['unknown']}"
+    )
+    print(
+        f"  准确率 {s['accuracy'] * 100:.1f}%  误报率 {s['fp_rate'] * 100:.1f}%  "
+        f"漏报率 {s['fn_rate'] * 100:.1f}%"
+    )
 
     # 只有"误报"和"漏报"算失败；待确认不算（数据不足时诚实说不确定）
     return 1 if (s["false_positive"] or s["false_negative"]) else 0

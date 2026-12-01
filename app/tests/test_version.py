@@ -3,6 +3,7 @@
 版本号唯一来源是 p2s.__version__；pyproject / CHANGELOG 是它的"投影"。
 这条测试的价值在于：发布时漏改任何一处，CI 会直接失败。
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -20,9 +21,7 @@ def test_version_matches_pyproject():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
     assert m, "pyproject.toml 里找不到 version"
-    assert m.group(1) == __version__, (
-        f"版本不一致：pyproject={m.group(1)} / __init__={__version__}"
-    )
+    assert m.group(1) == __version__, f"版本不一致：pyproject={m.group(1)} / __init__={__version__}"
 
 
 def test_version_in_changelog():

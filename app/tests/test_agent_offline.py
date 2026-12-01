@@ -1,4 +1,5 @@
 """离线采集导入 + Agent 自身文件白名单。"""
+
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
@@ -17,15 +18,21 @@ def test_import_offline_report():
     with TestClient(app) as c:
         _login(c)
         rep = {
-            "hostname": "offline-demo", "ip": "203.0.113.9", "platform": "ubuntu 22.04",
-            "installs": [], "settings": [], "artifacts": [
+            "hostname": "offline-demo",
+            "ip": "203.0.113.9",
+            "platform": "ubuntu 22.04",
+            "installs": [],
+            "settings": [],
+            "artifacts": [
                 {"kind": "recent_script", "path": "/tmp/p2s-agent.sh", "severity": "medium"},
                 {"kind": "recent_script", "path": "/var/www/x.php", "severity": "medium"},
-            ], "processes": [], "errors": [],
+            ],
+            "processes": [],
+            "errors": [],
         }
         r = c.post("/api/agent/import", json={"report": rep})
         if r.status_code == 401:
-            return                        # 鉴权中间件拦下，说明会话没建立
+            return  # 鉴权中间件拦下，说明会话没建立
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["host"] == "203.0.113.9"

@@ -1,4 +1,5 @@
 """引擎层回归测试：探针分发、banner 协议判定、任务字典字段。"""
+
 from __future__ import annotations
 
 import http.server
@@ -75,7 +76,11 @@ def test_assess_runs_probe(echo_server):
 @pytest.mark.parametrize(
     "banner,port,expected",
     [
-        ("220-FileZilla Server 中文版 0.9.60 beta\r\n220 Please visit https://filezilla-project.org/", 21, "ftp"),
+        (
+            "220-FileZilla Server 中文版 0.9.60 beta\r\n220 Please visit https://filezilla-project.org/",
+            21,
+            "ftp",
+        ),
         ("220 mail.example.com ESMTP Postfix", 25, "smtp"),
         ("220 ESMTP ready", 587, "smtp"),
         ("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20", 22, "ssh"),

@@ -8,6 +8,7 @@
   - 规则导出可用性（Sigma 可被 YAML 解析、Suricata classtype 合法）
   - 报告结束时间非空
 """
+
 from __future__ import annotations
 
 import json
@@ -103,8 +104,7 @@ def test_log_path_inside_allowlist_accepted(auth_client, tmp_path):
     root = _LOG_ROOTS[0]
     root.mkdir(parents=True, exist_ok=True)
     f = root / "unit-test.log"
-    f.write_text("127.0.0.1 - - [21/Oct/2026:13:30:12 +0000] \"GET / HTTP/1.1\" 200 12\n",
-                 encoding="utf-8")
+    f.write_text('127.0.0.1 - - [21/Oct/2026:13:30:12 +0000] "GET / HTTP/1.1" 200 12\n', encoding="utf-8")
     assert _resolve_log_path(str(f)) == f.resolve()
 
 
@@ -165,16 +165,25 @@ def _host_report(version: str, status: str, needs_action: bool) -> dict:
         "platform_release": "6.8",
         "checked_at": "2026-10-29T18:00:00",
         "risk": "high" if needs_action else "low",
-        "installs": [{
-            "path": "/usr/sbin/php-fpm8.4",
-            "version": version,
-            "sapi": "fpm-fcgi",
-            "verdict_status": status,
-            "needs_action": needs_action,
-            "reason": "测试数据",
-        }],
-        "settings": [{"name": "session.upload_progress.enabled", "actual": "On",
-                      "expected": "0", "ok": False, "note": "应关闭"}],
+        "installs": [
+            {
+                "path": "/usr/sbin/php-fpm8.4",
+                "version": version,
+                "sapi": "fpm-fcgi",
+                "verdict_status": status,
+                "needs_action": needs_action,
+                "reason": "测试数据",
+            }
+        ],
+        "settings": [
+            {
+                "name": "session.upload_progress.enabled",
+                "actual": "On",
+                "expected": "0",
+                "ok": False,
+                "note": "应关闭",
+            }
+        ],
         "artifacts": [],
         "processes": [],
         "connections": [],
@@ -248,7 +257,7 @@ def test_csv_formula_injection_escaped():
     assert _csv_cell("+86") == "'+86"
     assert _csv_cell("@cmd") == "'@cmd"
     assert _csv_cell("普通值") == "普通值"
-    assert _csv_cell('a,b') == '"a,b"'
+    assert _csv_cell("a,b") == '"a,b"'
     assert _csv_cell('say "hi"') == '"say ""hi"""'
 
 
@@ -300,7 +309,7 @@ def test_modsecurity_export_wellformed():
     # 每条规则跨两行：SecRule 变量 + 动作块，所以按整篇统计 id
     assert text.count("id:9900") == len(RULES)
     for ln in header_lines:
-        assert ln.count('"') % 2 == 0, ln       # 引号成对
+        assert ln.count('"') % 2 == 0, ln  # 引号成对
 
 
 # --------------------------------------------------------------------------
@@ -317,6 +326,7 @@ def test_first_persist_sets_finished_at():
     p = SCANS_DIR / f"{res.scan_id}.json"
     data = json.loads(p.read_text(encoding="utf-8"))
     assert data["finished_at"], "落盘报告里结束时间不能为空"
+
 
 def test_agent_report_generates_remediation(auth_client):
     """配置不达标 + 版本受影响时，必须给出可执行的整改动作（不只是复述问题）。"""
@@ -338,6 +348,6 @@ def test_agent_report_generates_remediation(auth_client):
     assert a["host_issues"][0]["name"] == "session.upload_progress.enabled"
 
     text = " ".join(a["remediation"])
-    assert "升级" in text and "8.4.27" in text          # 版本整改
+    assert "升级" in text and "8.4.27" in text  # 版本整改
     assert "session.upload_progress.enabled=0" in text  # 配置整改（含具体动作）
-    assert "重启" in text                                # 必须说明改完要重启
+    assert "重启" in text  # 必须说明改完要重启

@@ -3,6 +3,7 @@
 价值：模板字符串被改坏时，Python 侧 ruff/pytest 全绿，前端却是白屏。
 这个检查能在启动浏览器之前就抓到语法错误。
 """
+
 from __future__ import annotations
 
 import http.cookiejar
@@ -26,10 +27,14 @@ NODE = None  # 运行时由 _node() 定位（环境变量 P2S_NODE 可覆盖）
 def fetch_html() -> str:
     cj = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-    op.open(urllib.request.Request(
-        BASE + "/api/login",
-        data=json.dumps(credentials()).encode(),
-        headers={"Content-Type": "application/json"}, method="POST"))
+    op.open(
+        urllib.request.Request(
+            BASE + "/api/login",
+            data=json.dumps(credentials()).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+    )
     return op.open(BASE + "/", timeout=20).read().decode("utf-8", "replace")
 
 
@@ -43,8 +48,9 @@ def main() -> int:
     tmp = pathlib.Path(tempfile.gettempdir()) / "p2s_page.js"
     tmp.write_text(body, encoding="utf-8")
     node = _node()
-    r = subprocess.run([node, "--check", str(tmp)], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+    r = subprocess.run(
+        [node, "--check", str(tmp)], capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if r.returncode == 0:
         print(f"[OK] 内联 JS 语法正确（{len(body)} 字符）")
         return 0

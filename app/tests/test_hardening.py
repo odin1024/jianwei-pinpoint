@@ -1,4 +1,5 @@
 """加固核心逻辑测试（L1 方案 / L1.5 漂移 / 包内容）。"""
+
 from __future__ import annotations
 
 from p2s.core import hardening as H
@@ -62,8 +63,8 @@ def test_pack_quotes_shell_injection():
     evil = "/tmp/x'; rm -rf /; echo '"
     pack = H.build_pack("h1", REPORT, evil, [])
     line = next(ln for ln in pack["harden.sh"].splitlines() if ln.startswith("TARGET="))
-    tokens = shlex.split(line[len("TARGET="):])
-    assert tokens == [evil], tokens          # 整串仍是一个参数，未被拆成命令
+    tokens = shlex.split(line[len("TARGET=") :])
+    assert tokens == [evil], tokens  # 整串仍是一个参数，未被拆成命令
 
 
 def test_drift_detects_regression():

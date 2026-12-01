@@ -1,4 +1,5 @@
 """M5 回退路径测试：section 被 strip 后仍能取到 build-id。"""
+
 from __future__ import annotations
 
 import struct
@@ -14,18 +15,18 @@ def _elf_only_program_note(build_id: bytes) -> bytes:
     notes_off = 0x200
     buf = bytearray(notes_off + len(note))
     buf[0:4] = b"\x7fELF"
-    buf[4] = 2          # ELFCLASS64
-    buf[5] = 1          # little endian
-    struct.pack_into("<Q", buf, 0x20, phoff)      # e_phoff
-    struct.pack_into("<H", buf, 0x36, 56)         # e_phentsize
-    struct.pack_into("<H", buf, 0x38, 1)          # e_phnum
-    struct.pack_into("<H", buf, 0x3A, 0)          # e_shnum = 0（无 section header）
-    struct.pack_into("<Q", buf, 0x28, 0)          # e_shoff = 0
+    buf[4] = 2  # ELFCLASS64
+    buf[5] = 1  # little endian
+    struct.pack_into("<Q", buf, 0x20, phoff)  # e_phoff
+    struct.pack_into("<H", buf, 0x36, 56)  # e_phentsize
+    struct.pack_into("<H", buf, 0x38, 1)  # e_phnum
+    struct.pack_into("<H", buf, 0x3A, 0)  # e_shnum = 0（无 section header）
+    struct.pack_into("<Q", buf, 0x28, 0)  # e_shoff = 0
     base = phoff
-    struct.pack_into("<I", buf, base, 4)          # PT_NOTE
+    struct.pack_into("<I", buf, base, 4)  # PT_NOTE
     struct.pack_into("<Q", buf, base + 8, notes_off)
     struct.pack_into("<Q", buf, base + 32, len(note))
-    buf[notes_off:notes_off + len(note)] = note
+    buf[notes_off : notes_off + len(note)] = note
     return bytes(buf)
 
 

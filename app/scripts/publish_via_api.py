@@ -21,6 +21,7 @@
 ----
 token 只从 Windows 凭据管理器读取，不写入任何文件、不打印。
 """
+
 from __future__ import annotations
 
 import base64
@@ -53,19 +54,23 @@ def get_token() -> str:
 
     class CREDENTIAL(ctypes.Structure):
         _fields_ = [
-            ("Flags", wintypes.DWORD), ("Type", wintypes.DWORD),
-            ("TargetName", wintypes.LPWSTR), ("Comment", wintypes.LPWSTR),
-            ("LastWritten", wintypes.FILETIME), ("CredentialBlobSize", wintypes.DWORD),
+            ("Flags", wintypes.DWORD),
+            ("Type", wintypes.DWORD),
+            ("TargetName", wintypes.LPWSTR),
+            ("Comment", wintypes.LPWSTR),
+            ("LastWritten", wintypes.FILETIME),
+            ("CredentialBlobSize", wintypes.DWORD),
             ("CredentialBlob", ctypes.POINTER(ctypes.c_byte)),
-            ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD),
-            ("Attributes", ctypes.c_void_p), ("TargetAlias", wintypes.LPWSTR),
+            ("Persist", wintypes.DWORD),
+            ("AttributeCount", wintypes.DWORD),
+            ("Attributes", ctypes.c_void_p),
+            ("TargetAlias", wintypes.LPWSTR),
             ("UserName", wintypes.LPWSTR),
         ]
 
     advapi = ctypes.windll.advapi32
     ptr = ctypes.c_void_p()
-    ok = advapi.CredReadW(ctypes.c_wchar_p("git:https://github.com"),
-                          1, 0, ctypes.byref(ptr))
+    ok = advapi.CredReadW(ctypes.c_wchar_p("git:https://github.com"), 1, 0, ctypes.byref(ptr))
     if not ok:
         raise SystemExit("无法读取凭据管理器中的 GitHub token")
     try:
@@ -94,18 +99,22 @@ def token() -> str:
 
 
 # ------------------------------------------------------------------ HTTP
-def api(method: str, path: str, body: dict | None = None,
-        retries: int = 4) -> dict:
+def api(method: str, path: str, body: dict | None = None, retries: int = 4) -> dict:
     url = path if path.startswith("http") else API + path
     data = json.dumps(body).encode() if body is not None else None
     last = ""
     for attempt in range(retries):
-        req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {token()}",
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "p2s-release",
-            "Content-Type": "application/json",
-        })
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {token()}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "p2s-release",
+                "Content-Type": "application/json",
+            },
+        )
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return json.loads(r.read() or b"{}")
@@ -129,8 +138,8 @@ def git(*args: str, binary: bool = False):
     r = subprocess.run([GIT, *args], capture_output=True)
     if r.returncode != 0:
         raise RuntimeError(
-            f"git {' '.join(args)} 失败: "
-            f"{r.stderr.decode('utf-8', 'replace')[:300]}") from None
+            f"git {' '.join(args)} 失败: {r.stderr.decode('utf-8', 'replace')[:300]}"
+        ) from None
     return r.stdout if binary else r.stdout.decode("utf-8", "replace")
 
 
@@ -150,8 +159,7 @@ def commit_meta(sha: str) -> dict:
 
 def changed(sha: str) -> list[tuple[str, str]]:
     """返回 [(status, path)]，status ∈ A/M/D。"""
-    out = git("diff-tree", "-r", "--root", "--no-commit-id",
-              "--name-status", "--no-renames", sha)
+    out = git("diff-tree", "-r", "--root", "--no-commit-id", "--name-status", "--no-renames", sha)
     rows = []
     for line in out.splitlines():
         if not line.strip():
@@ -186,15 +194,21 @@ def ensure_nonempty() -> None:
                 f"目标仓库已有 {len(refs)} 个分支引用 —— 拒绝在非空仓库上重放。\n"
                 f"  重放会以 force 更新 main，旧提交变成不可达但**仍可按 SHA 访问**。\n"
                 f"  公开发布前必须保证目标库是空的；需要历史时必须新建空库重放。\n"
-                f"  确认要在非空库上重放，设 P2S_REPLAY_FORCE=1。")
+                f"  确认要在非空库上重放，设 P2S_REPLAY_FORCE=1。"
+            )
         print(f"仓库已有 {len(refs)} 个分支引用；P2S_REPLAY_FORCE=1，继续")
         return
     print("仓库为空 —— 放置占位文件以激活 Git 数据接口")
-    res = api("PUT", "/contents/.p2s-init", {
-        "message": "chore: initialize repository",
-        "content": __import__("base64").b64encode(
-            b"placeholder for git data api; removed by history replay\n").decode(),
-    })
+    res = api(
+        "PUT",
+        "/contents/.p2s-init",
+        {
+            "message": "chore: initialize repository",
+            "content": __import__("base64")
+            .b64encode(b"placeholder for git data api; removed by history replay\n")
+            .decode(),
+        },
+    )
     if "__error__" in res:
         raise SystemExit(f"激活失败：{res['message'][:300]}")
     print("  已创建占位提交:", res.get("commit", {}).get("sha", "?")[:7])
@@ -205,8 +219,7 @@ def main() -> int:
     ck = {"blobs": {}, "commits": {}, "last_tree": None}
     if CKPT.exists():
         ck = json.loads(CKPT.read_text(encoding="utf-8"))
-        print(f"发现断点：已上传 {len(ck['blobs'])} 个 blob，"
-              f"已建 {len(ck['commits'])} 个提交 —— 继续")
+        print(f"发现断点：已上传 {len(ck['blobs'])} 个 blob，已建 {len(ck['commits'])} 个提交 —— 继续")
     else:
         print("全新开始")
 
@@ -226,22 +239,23 @@ def main() -> int:
         entries = []
         for status, path in rows:
             if status == "D":
-                entries.append({"path": path, "mode": "100644",
-                                "type": "blob", "sha": None})
+                entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
                 continue
             bsha = blob_sha_at(sha, path)
             if bsha not in ck["blobs"]:
                 content = blob_content(sha, path)
-                res = api("POST", "/git/blobs",
-                          {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+                res = api(
+                    "POST",
+                    "/git/blobs",
+                    {"content": base64.b64encode(content).decode(), "encoding": "base64"},
+                )
                 if "sha" not in res:
-                    raise SystemExit(
-                        f"blob 上传失败 {path}（{len(content)} 字节）："
-                        f"{str(res)[:300]}")
+                    raise SystemExit(f"blob 上传失败 {path}（{len(content)} 字节）：{str(res)[:300]}")
                 ck["blobs"][bsha] = res["sha"]
                 total_blobs += 1
-            entries.append({"path": path, "mode": file_mode(sha, path),
-                            "type": "blob", "sha": ck["blobs"][bsha]})
+            entries.append(
+                {"path": path, "mode": file_mode(sha, path), "type": "blob", "sha": ck["blobs"][bsha]}
+            )
 
         tree_body = {"tree": entries}
         if ck["last_tree"]:
@@ -252,8 +266,12 @@ def main() -> int:
 
         meta = commit_meta(sha)
         parent = list(ck["commits"].values())[-1]["sha"] if ck["commits"] else None
-        cbody = {"message": meta["message"], "tree": tree["sha"],
-                 "author": meta["author"], "committer": meta["committer"]}
+        cbody = {
+            "message": meta["message"],
+            "tree": tree["sha"],
+            "author": meta["author"],
+            "committer": meta["committer"],
+        }
         if parent:
             cbody["parents"] = [parent]
         commit = api("POST", "/git/commits", cbody)
@@ -265,8 +283,10 @@ def main() -> int:
         CKPT.write_text(json.dumps(ck, ensure_ascii=False, indent=1), encoding="utf-8")
 
         subj = meta["message"].splitlines()[0][:60]
-        print(f"  [{idx:2d}/{len(shas)}] {sha[:7]} → {commit['sha'][:7]}  "
-              f"{len(entries):2d} 文件  {subj}", flush=True)
+        print(
+            f"  [{idx:2d}/{len(shas)}] {sha[:7]} → {commit['sha'][:7]}  {len(entries):2d} 文件  {subj}",
+            flush=True,
+        )
 
     # ---- 建立分支引用 ----
     head = ck["commits"][shas[-1]]["sha"]
@@ -291,7 +311,7 @@ def main() -> int:
     print(f"  远端 HEAD tree : {remote.get('tree', {}).get('sha')}")
     ok = local_tree == remote.get("tree", {}).get("sha")
     print("  内容一致性:", "✓ 逐字节相同" if ok else "✗ 不一致")
-    print(f"\n耗时 {time.time()-t0:.0f}s，上传 blob {total_blobs} 个")
+    print(f"\n耗时 {time.time() - t0:.0f}s，上传 blob {total_blobs} 个")
     print(f"仓库地址: https://github.com/{OWNER}/{REPO}")
     return 0 if ok else 1
 

@@ -1,4 +1,5 @@
 """批量截图：遍历所有页面，按 tab 名保存 PNG。"""
+
 from __future__ import annotations
 
 import base64
@@ -20,18 +21,42 @@ from _toolpath import user_data_dir as _udd
 PORT = 9342
 BASE = "http://127.0.0.1:18080"
 CHROME = None  # 运行时由 _chrome() 定位（环境变量 P2S_CHROME 可覆盖）
-TABS = ["overview", "discover", "tasks", "assets", "php", "logs",
-        "host", "agents", "remediation", "schedule", "audit", "rules", "ioc", "reports"]
+TABS = [
+    "overview",
+    "discover",
+    "tasks",
+    "assets",
+    "php",
+    "logs",
+    "host",
+    "agents",
+    "remediation",
+    "schedule",
+    "audit",
+    "rules",
+    "ioc",
+    "reports",
+]
 
 
 def launch():
     return subprocess.Popen(
-        [_chrome(), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-         "--force-device-scale-factor=1", "--window-size=1600,1000",
-         "--no-first-run", "--no-default-browser-check",
-         f"--remote-debugging-port={PORT}",
-         "--user-data-dir=" + _udd("all"), "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [
+            _chrome(),
+            "--headless=new",
+            "--disable-gpu",
+            "--hide-scrollbars",
+            "--force-device-scale-factor=1",
+            "--window-size=1600,1000",
+            "--no-first-run",
+            "--no-default-browser-check",
+            f"--remote-debugging-port={PORT}",
+            "--user-data-dir=" + _udd("all"),
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def ws_url():
@@ -85,9 +110,11 @@ def main() -> int:
         c = CDP(ws_url())
         c.send("Page.navigate", url=BASE + "/login")
         time.sleep(2.5)
-        c.eval("""(async()=>{await fetch('/api/login',{method:'POST',
+        c.eval(
+            """(async()=>{await fetch('/api/login',{method:'POST',
           headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json()))
+          body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json())
+        )
         time.sleep(3.5)
         if theme == "dark":
             c.eval("document.documentElement.dataset.theme='dark';'ok'")

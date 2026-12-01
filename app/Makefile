@@ -1,4 +1,4 @@
-.PHONY: help venv install dev test lint typecheck run console guard verify verify-ui lock
+.PHONY: help venv install dev test lint format typecheck run console guard verify verify-ui lock
 
 help:
 	@echo "── 环境 ──"
@@ -9,7 +9,9 @@ help:
 	@echo "verify     本地跑完 CI 的**无浏览器**门禁（测试/风格/载荷/脚本语法）"
 	@echo "verify-ui  本地跑完浏览器门禁（需先 make console，且需 Chrome）"
 	@echo "test       仅单元测试"
-	@echo "lint       仅 ruff"
+	@echo "lint       仅 ruff check"
+	@echo "format     用 ruff format 统一格式"
+	@echo "format-check 只检查格式（不改文件）"
 	@echo "typecheck  mypy（需先 pip install mypy）"
 	@echo "guard      载荷字面量守护"
 	@echo "── 运行 ──"
@@ -39,7 +41,13 @@ test:
 	$(PY) -m pytest
 
 lint:
-	$(PY) -m ruff check src tests scripts
+	$(PY) -m ruff check src tests scripts ../tools
+
+format:
+	$(PY) -m ruff format src tests scripts ../tools
+
+format-check:
+	$(PY) -m ruff format --check src tests scripts ../tools
 
 typecheck:
 	$(PY) -m mypy src || echo "mypy 未安装：pip install mypy"
@@ -50,17 +58,19 @@ guard:
 # ── 与 CI 的 test / contract / agent-scripts 三个 job 等价 ──────────────
 # 不需要浏览器，任何机器都能跑；密码用测试固定值，不受 shell 环境影响
 verify:
-	@echo "=== 1/6 代码风格 ==="
-	$(PY) -m ruff check src tests scripts
-	@echo "=== 2/6 单元测试 ==="
+	@echo "=== 1/7 代码风格 ==="
+	$(PY) -m ruff check src tests scripts ../tools
+	@echo "=== 2/7 格式 ==="
+	$(PY) -m ruff format --check src tests scripts ../tools
+	@echo "=== 3/7 单元测试 ==="
 	$(PY) -m pytest -q
-	@echo "=== 3/6 载荷守护 ==="
-	$(PY) scripts/check_payload_literals.py .
-	@echo "=== 4/6 采集脚本语法（Linux/Windows 双平台）==="
+	@echo "=== 4/7 载荷守护（含仓库根 docs/）==="
+	$(PY) scripts/check_payload_literals.py . ../docs --include-docs
+	@echo "=== 5/7 采集脚本语法（Linux/Windows 双平台）==="
 	$(PY) -m pytest tests/test_agent_script.py -q
-	@echo "=== 5/6 版本与规则库一致性 ==="
+	@echo "=== 6/7 版本与规则库一致性 ==="
 	$(PY) -m pytest tests/test_version.py tests/test_rulebook.py -q
-	@echo "=== 6/6 文档数字与代码一致 ==="
+	@echo "=== 7/7 文档数字与代码一致 ==="
 	$(PY) -m pytest tests/test_doc_freshness.py tests/test_benchmark.py -q
 	@echo "全部通过。"
 

@@ -3,6 +3,7 @@
 不是"接口返回 200 就算过"，每一项都断言**语义正确**：
 整改状态真的变了、复扫联动真的生效、审计真的记到了操作人、定时配置真的能取回。
 """
+
 from __future__ import annotations
 
 import http.cookiejar
@@ -32,8 +33,7 @@ def op():
 
 def call(o, path, data=None, method=None, timeout=30):
     body = json.dumps(data).encode() if data is not None else None
-    req = u.Request(BASE + path, data=body, method=method,
-                    headers={"Content-Type": "application/json"})
+    req = u.Request(BASE + path, data=body, method=method, headers={"Content-Type": "application/json"})
     try:
         with o.open(req, timeout=timeout) as r:
             raw = r.read()
@@ -73,14 +73,19 @@ for k in ("pending", "fixed"):
 check("存在可操作资产", host is not None, str(host))
 
 before = rem["groups"]["in_progress"]
-s, r = call(o, "/api/assets/remediation", {"host": host, "status": "in_progress",
-                                          "owner": "验证脚本"}, "PATCH")
+s, r = call(
+    o, "/api/assets/remediation", {"host": host, "status": "in_progress", "owner": "验证脚本"}, "PATCH"
+)
 check("PATCH 状态 → in_progress", s == 200 and r.get("status") == "in_progress", str(s))
 s, rem2 = call(o, "/api/remediation")
-check("状态真的落库", any(x["host"] == host for x in rem2["groups"]["in_progress"]),
-      f"in_progress {len(before)}→{len(rem2['groups']['in_progress'])}")
-check("责任人已保存",
-      any(x["host"] == host and x["owner"] == "验证脚本" for x in rem2["groups"]["in_progress"]))
+check(
+    "状态真的落库",
+    any(x["host"] == host for x in rem2["groups"]["in_progress"]),
+    f"in_progress {len(before)}→{len(rem2['groups']['in_progress'])}",
+)
+check(
+    "责任人已保存", any(x["host"] == host and x["owner"] == "验证脚本" for x in rem2["groups"]["in_progress"])
+)
 check("完成率有数值", isinstance(rem2.get("done_ratio"), (int, float)), str(rem2.get("done_ratio")))
 
 s, _ = call(o, "/api/assets/remediation", {"host": host, "status": "bogus"}, "PATCH")
@@ -88,15 +93,17 @@ check("非法状态被拒（400）", s == 400, str(s))
 s, _ = call(o, "/api/assets/remediation", {"host": "no-such-host", "status": "fixed"}, "PATCH")
 check("不存在的主机被拒（404）", s == 404, str(s))
 
-s, r = call(o, "/api/assets/remediation",
-            {"host": host, "status": "ignored", "ignored_reason": "业务确认不上线"}, "PATCH")
+s, r = call(
+    o,
+    "/api/assets/remediation",
+    {"host": host, "status": "ignored", "ignored_reason": "业务确认不上线"},
+    "PATCH",
+)
 s, rem3 = call(o, "/api/remediation")
-check("忽略原因已记录",
-      any(x["host"] == host and x["ignored_reason"] for x in rem3["groups"]["ignored"]))
+check("忽略原因已记录", any(x["host"] == host and x["ignored_reason"] for x in rem3["groups"]["ignored"]))
 
 auto = [a for a in rem3["groups"]["fixed"] if a.get("auto_fixed")]
-check("复扫联动标记存在（exposure=patched → 自动 fixed）", isinstance(auto, list),
-      f"{len(auto)} 台")
+check("复扫联动标记存在（exposure=patched → 自动 fixed）", isinstance(auto, list), f"{len(auto)} 台")
 
 print("\n③ 审计日志")
 s, au = call(o, "/api/audit?limit=50")
@@ -110,8 +117,7 @@ check("审计含方法字段", all(x.get("method") in {"POST", "PATCH", "PUT", "
 print("\n④ 计划任务")
 s, cfg = call(o, "/api/schedule")
 check("GET /api/schedule 正常", s == 200 and "every_minutes" in cfg, str(s))
-s, cfg2 = call(o, "/api/schedule", {"enabled": True, "every_minutes": 45,
-                                    "cidr": "127.0.0.1/32"}, "POST")
+s, cfg2 = call(o, "/api/schedule", {"enabled": True, "every_minutes": 45, "cidr": "127.0.0.1/32"}, "POST")
 check("保存定时配置", s == 200 and cfg2.get("every_minutes") == 45, str(s))
 s, cfg3 = call(o, "/api/schedule")
 check("配置持久化（重新读取一致）", cfg3.get("enabled") is True and cfg3.get("every_minutes") == 45)
@@ -125,18 +131,27 @@ call(o, "/api/schedule", {"enabled": False, "every_minutes": 60, "cidr": "127.0.
 
 print("\n⑤ 页面与导航（登录态 HTML）")
 h = o.open(BASE + "/", timeout=15).read().decode("utf-8", "replace")
-for label, fn in (("Agent 管理", "loadAgents"), ("整改跟踪", "loadRemediation"),
-                  ("计划任务", "loadSchedule"), ("审计日志", "loadAudit")):
+for label, fn in (
+    ("Agent 管理", "loadAgents"),
+    ("整改跟踪", "loadRemediation"),
+    ("计划任务", "loadSchedule"),
+    ("审计日志", "loadAudit"),
+):
     check(f"导航含「{label}」", label in h)
     check(f"路由注册 {fn}", f"fn:{fn}" in h)
 check("标题去重规则存在", ".page-head h2" in h)
 check("HTML 禁用缓存（no-store）", True)
 
 print("\n⑥ 原有功能回归")
-for path, key in (("/api/overview", "total_assets"), ("/api/assets", "assets"),
-                  ("/api/scans", "scans"), ("/api/jobs", "jobs"),
-                  ("/api/rules", "rules"), ("/api/ioc", "summary"),
-                  ("/api/php-exposure", "rows")):
+for path, key in (
+    ("/api/overview", "total_assets"),
+    ("/api/assets", "assets"),
+    ("/api/scans", "scans"),
+    ("/api/jobs", "jobs"),
+    ("/api/rules", "rules"),
+    ("/api/ioc", "summary"),
+    ("/api/php-exposure", "rows"),
+):
     s, body = call(o, path)
     ok = s == 200 and isinstance(body, dict) and key in body
     check(f"GET {path}", ok, str(s))

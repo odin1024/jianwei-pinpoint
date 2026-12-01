@@ -6,6 +6,7 @@
   - 误删 JSON 字段，服务端拿不到 ini 路径（加固会打到错误文件）。
 这三次都真实发生过，且都靠人工真机 `sh -n` 才发现。这里把它们固化。
 """
+
 from __future__ import annotations
 
 import re
@@ -37,12 +38,10 @@ def test_shell_syntax(script: str) -> None:
     sh = shutil.which("sh") or shutil.which("bash") or shutil.which("busybox")
     if not sh:
         pytest.skip("本机没有 sh/bash，跳过 shell 语法检查")
-    with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False,
-                                     encoding="utf-8", newline="\n") as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False, encoding="utf-8", newline="\n") as f:
         f.write(script)
         path = f.name
-    r = subprocess.run([sh, "-n", path], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+    r = subprocess.run([sh, "-n", path], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, f"shell 语法错误：{r.stderr.strip()[:400]}"
 
 
@@ -52,10 +51,19 @@ def test_block_appears_once(script: str, marker: str) -> None:
     assert script.count(marker) == 1, f"{marker} 出现了 {script.count(marker)} 次"
 
 
-@pytest.mark.parametrize("field_name", [
-    "ini_candidates_raw", "ini_files_raw", "ini_path", "ini_sha256",
-    "php_bin", "installs", "settings", "artifacts",
-])
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "ini_candidates_raw",
+        "ini_files_raw",
+        "ini_path",
+        "ini_sha256",
+        "php_bin",
+        "installs",
+        "settings",
+        "artifacts",
+    ],
+)
 def test_json_fields_present(script: str, field_name: str) -> None:
     """服务端依赖这些字段；删掉任何一个都会让加固目标回退到错误路径。"""
     assert f'"{field_name}"' in script, f"JSON 缺少字段 {field_name}"

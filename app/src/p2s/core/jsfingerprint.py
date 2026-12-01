@@ -8,16 +8,36 @@
   · 同一词必须在单个资源里出现 ≥3 次（排除偶发提及）；
   · 结论按服务级证据处理（T2），置信度封顶，不当成产品级确认。
 """
+
 from __future__ import annotations
 
 import re
 
 #: 产品线词白名单：只收厂商真实使用的产品线名称
 PRODUCT_LINE_WORDS: tuple[str, ...] = (
-    "防火墙", "信息审计", "网络安全审计", "准入控制", "安全感知平台", "管控平台",
-    "管理平台", "运维审计", "堡垒机", "SSL VPN", "SSLVPN", "VPN", "网闸",
-    "入侵防御", "入侵检测", "漏洞扫描", "数据库审计", "日志审计", "态势感知",
-    "上网行为管理", "负载均衡", "web应用防火墙", "WEB应用防火墙",
+    "防火墙",
+    "信息审计",
+    "网络安全审计",
+    "准入控制",
+    "安全感知平台",
+    "管控平台",
+    "管理平台",
+    "运维审计",
+    "堡垒机",
+    "SSL VPN",
+    "SSLVPN",
+    "VPN",
+    "网闸",
+    "入侵防御",
+    "入侵检测",
+    "漏洞扫描",
+    "数据库审计",
+    "日志审计",
+    "态势感知",
+    "上网行为管理",
+    "负载均衡",
+    "web应用防火墙",
+    "WEB应用防火墙",
 )
 
 #: 出现这些词说明是"通用框架文案"，不能当产品线
@@ -40,7 +60,7 @@ def extract_product_lines(text: str, min_hits: int = 3, limit: int = 2) -> list[
     out: list[str] = []
     for _n, word in scored:
         if any(word in kept or kept in word for kept in out):
-            continue          # 去掉被更长词包含的短词（如 VPN ⊂ SSL VPN）
+            continue  # 去掉被更长词包含的短词（如 VPN ⊂ SSL VPN）
         out.append(word)
         if len(out) >= limit:
             break

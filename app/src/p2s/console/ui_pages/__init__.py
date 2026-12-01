@@ -7,9 +7,19 @@
 from . import about, agents, drawer, harden, ioc, logs, ops, overview, php, remediation, reports, rules, tasks
 
 PARTS: list[str] = [
-    overview.PART, tasks.PART, drawer.PART, php.PART,
-    logs.PART, rules.PART, ioc.PART, reports.PART,
-    agents.PART, remediation.PART, harden.PART, about.PART, ops.PART,
+    overview.PART,
+    tasks.PART,
+    drawer.PART,
+    php.PART,
+    logs.PART,
+    rules.PART,
+    ioc.PART,
+    reports.PART,
+    agents.PART,
+    remediation.PART,
+    harden.PART,
+    about.PART,
+    ops.PART,
 ]
 
 PAGES = "\n".join(PARTS)

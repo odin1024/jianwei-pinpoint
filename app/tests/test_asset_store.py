@@ -10,6 +10,7 @@
 3. **可用性优先** —— SQLite 出问题时自动回退 JSON，平台不因存储故障整体不可用；
 4. **脱敏口径不变** —— 落盘前仍要脱敏自由文本，攻击载荷不明文留在磁盘上。
 """
+
 from __future__ import annotations
 
 import json
@@ -24,8 +25,13 @@ from p2s.console.asset_store import AssetStore  # noqa: E402
 
 
 def _asset(host: str, **kw) -> dict:
-    d = {"host": host, "device_type": "linux_server", "exposure": "exposed",
-         "evidence": ["X-Powered-By: PHP/8.2.12"], "risk": "critical"}
+    d = {
+        "host": host,
+        "device_type": "linux_server",
+        "exposure": "exposed",
+        "evidence": ["X-Powered-By: PHP/8.2.12"],
+        "risk": "critical",
+    }
     d.update(kw)
     return d
 
@@ -67,8 +73,12 @@ def test_assets_without_host_are_skipped(tmp_path: Path) -> None:
 def test_nested_structures_survive_roundtrip(tmp_path: Path) -> None:
     """嵌套 dict / list 必须原样保留 —— 资产结构随版本演进。"""
     store = AssetStore(tmp_path / "a.db", tmp_path / "assets.json")
-    item = _asset("10.0.0.1", services=[{"port": 80, "tags": ["a", "b"]}],
-                  tech_stack=["php", "nginx"], meta={"deep": {"x": [1, 2, {"y": 3}]}})
+    item = _asset(
+        "10.0.0.1",
+        services=[{"port": 80, "tags": ["a", "b"]}],
+        tech_stack=["php", "nginx"],
+        meta={"deep": {"x": [1, 2, {"y": 3}]}},
+    )
     store.save([item])
     out = store.load()[0]
     assert out["services"][0]["tags"] == ["a", "b"]
@@ -194,7 +204,7 @@ def test_concurrent_saves_do_not_corrupt(tmp_path: Path) -> None:
         try:
             for i in range(20):
                 store.save([_asset(f"10.0.{n}.{i}")])
-        except Exception as exc:      # noqa: BLE001 —— 测试要收集异常
+        except Exception as exc:  # noqa: BLE001 —— 测试要收集异常
             errors.append(exc)
 
     threads = [threading.Thread(target=worker, args=(n,)) for n in range(4)]
@@ -221,7 +231,7 @@ def test_concurrent_reads_during_write_are_safe(tmp_path: Path) -> None:
         try:
             while not stop.is_set():
                 store.load()
-        except Exception as exc:      # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             errors.append(exc)
 
     r = threading.Thread(target=reader)
@@ -260,8 +270,7 @@ def test_describe_reports_backend(tmp_path: Path) -> None:
 def test_upsert_inserts_new_and_updates_existing(tmp_path: Path) -> None:
     """upsert 语义：不存在则插入，存在则覆盖，且不影响其它行。"""
     store = AssetStore(tmp_path / "a.db", tmp_path / "assets.json")
-    store.save([_asset("10.0.0.1", note="old"),
-                _asset("10.0.0.2", note="untouched")])
+    store.save([_asset("10.0.0.1", note="old"), _asset("10.0.0.2", note="untouched")])
 
     store.upsert(_asset("10.0.0.1", note="new"))
     store.upsert(_asset("10.0.0.3", note="fresh"))
@@ -282,6 +291,7 @@ def test_upsert_without_host_is_ignored(tmp_path: Path) -> None:
 
 def test_upsert_applies_redaction(tmp_path: Path) -> None:
     """增量写也要脱敏 —— 不能因为换了写入路径就漏掉。"""
+
     def fake_redact(obj):
         if isinstance(obj, dict):
             return {k: ("***" if k == "note" else v) for k, v in obj.items()}
@@ -342,5 +352,6 @@ def test_incremental_cost_is_independent_of_ledger_size(tmp_path: Path) -> None:
     large = timed_edit(10000)
     # 允许 10 倍余量：只要不是「与规模成正比」就能过
     assert large < max(small * 10, 0.2), (
-        f"增量写耗时随规模增长：200 条 {small*1000:.1f}ms，"
-        f"10000 条 {large*1000:.1f}ms —— 说明退化成全量重写了")
+        f"增量写耗时随规模增长：200 条 {small * 1000:.1f}ms，"
+        f"10000 条 {large * 1000:.1f}ms —— 说明退化成全量重写了"
+    )

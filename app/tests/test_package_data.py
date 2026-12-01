@@ -16,6 +16,7 @@
 
 本测试补上这一层：只检查运行时按路径读取的数据文件，不误伤新代码文件。
 """
+
 from __future__ import annotations
 
 import subprocess
@@ -23,15 +24,16 @@ from pathlib import Path
 
 import pytest
 
-APP = Path(__file__).resolve().parent.parent          # app/
-ROOT = APP.parent                                      # 仓库根
+APP = Path(__file__).resolve().parent.parent  # app/
+ROOT = APP.parent  # 仓库根
 PKG_DATA = APP / "src" / "p2s" / "core" / "data"
 BENCH_DATA = APP / "data"
 
 
 def _git(*args: str) -> str:
-    r = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+    r = subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if r.returncode != 0:
         pytest.skip(f"git 不可用或不在仓库内：{r.stderr[:120]}")
     return r.stdout
@@ -45,23 +47,27 @@ def _rel(p: Path) -> str:
     return p.relative_to(ROOT).as_posix()
 
 
-@pytest.mark.parametrize("directory,label", [
-    (PKG_DATA, "包内数据目录"),
-    (BENCH_DATA, "基准集目录"),
-])
+@pytest.mark.parametrize(
+    "directory,label",
+    [
+        (PKG_DATA, "包内数据目录"),
+        (BENCH_DATA, "基准集目录"),
+    ],
+)
 def test_data_files_are_tracked(directory: Path, label: str) -> None:
     """数据目录下的每个文件都必须在 git 索引里。"""
     if not directory.exists():
         pytest.skip(f"{label}不存在：{directory}")
     tracked = _tracked()
     missing = [
-        _rel(f) for f in sorted(directory.rglob("*"))
-        if f.is_file() and f.suffix not in (".pyc",)
-        and _rel(f) not in tracked
+        _rel(f)
+        for f in sorted(directory.rglob("*"))
+        if f.is_file() and f.suffix not in (".pyc",) and _rel(f) not in tracked
     ]
     assert not missing, (
         f"{label}里有文件未被 git 跟踪：{missing}\n"
-        f"这会让 clone 下来的仓库缺少运行所需数据（本地能跑不代表别人能跑）")
+        f"这会让 clone 下来的仓库缺少运行所需数据（本地能跑不代表别人能跑）"
+    )
 
 
 def test_markers_json_not_ignored() -> None:
@@ -69,19 +75,29 @@ def test_markers_json_not_ignored() -> None:
     target = PKG_DATA / "markers.json"
     if not target.exists():
         pytest.fail(f"缺少补丁标记库：{target}")
-    r = subprocess.run(["git", "check-ignore", "-v", _rel(target)],
-                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(
+        ["git", "check-ignore", "-v", _rel(target)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
     assert r.returncode != 0, (
-        f"markers.json 被 .gitignore 忽略了：{r.stdout.strip()}\n"
-        f"patchmarkers 会在 clone 后直接报错")
+        f"markers.json 被 .gitignore 忽略了：{r.stdout.strip()}\npatchmarkers 会在 clone 后直接报错"
+    )
 
 
 def test_benchmark_json_not_ignored() -> None:
     target = BENCH_DATA / "benchmark.json"
     if not target.exists():
         pytest.skip("没有基准集文件")
-    r = subprocess.run(["git", "check-ignore", "-v", _rel(target)],
-                       cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(
+        ["git", "check-ignore", "-v", _rel(target)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
     assert r.returncode != 0, f"benchmark.json 被 .gitignore 忽略：{r.stdout.strip()}"
 
 

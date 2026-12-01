@@ -158,8 +158,15 @@ SIGNATURES = (
     #   把它们映射成别家产品，是「用服务级证据去推厂商级结论」的典型错误。
     # 因此：Server/CERT 里出现 jump，只能推出「捷普设备」，产品类型必须由标题决定。
     _s(Field.TITLE, "捷普web应用防火墙", T.WAF, "捷普", "捷普 WEB 应用防火墙", 8.0),
-    _s(Field.TITLE, "捷普", T.APPLIANCE, "捷普", "捷普设备", 6.0,
-       "厂商锚点：标题里出现品牌名即可确定厂商，具体型号交给更细的标题关键词"),
+    _s(
+        Field.TITLE,
+        "捷普",
+        T.APPLIANCE,
+        "捷普",
+        "捷普设备",
+        6.0,
+        "厂商锚点：标题里出现品牌名即可确定厂商，具体型号交给更细的标题关键词",
+    ),
     _s(Field.TITLE, "信息审计管理系统", T.BASTION, "捷普", "捷普信息审计系统", 7.5),
     _s(Field.TITLE, "审计管理系统", T.BASTION, "捷普", "捷普信息审计系统", 7.0),
     _s(Field.TITLE, "捷普防火墙系统", T.FIREWALL, "捷普", "捷普防火墙", 7.5),
@@ -167,22 +174,26 @@ SIGNATURES = (
     _s(Field.TITLE, "准入控制系统", T.NAC, "捷普", "捷普准入控制系统", 7.0),
     _s(Field.TITLE, "准入测试系统", T.NAC, "捷普", "捷普准入测试系统", 7.0),
     _s(Field.TITLE, "产品演示平台", T.APPLIANCE, "捷普", "捷普产品演示平台", 6.5),
-    _s(Field.SERVER, "jump", T.APPLIANCE, "捷普", "捷普设备（Web 服务标识 Jump_server）", 3.0,
-       "实测：捷普 WAF/防火墙/审计/准入的 Web 服务都返回 Jump_server / Jumper / jump"),
+    _s(
+        Field.SERVER,
+        "jump",
+        T.APPLIANCE,
+        "捷普",
+        "捷普设备（Web 服务标识 Jump_server）",
+        3.0,
+        "实测：捷普 WAF/防火墙/审计/准入的 Web 服务都返回 Jump_server / Jumper / jump",
+    ),
     _s(Field.CERT, "jump.net.cn", T.APPLIANCE, "捷普", "捷普设备（证书域名）", 4.5),
     _s(Field.CERT, "yanfa.net.cn", T.APPLIANCE, "捷普", "捷普设备（证书域名）", 4.0),
     _s(Field.CERT, "st=shan'xi", T.APPLIANCE, "捷普", "捷普设备（证书属地 陕西）", 2.0),
-
     # ===== JumpServer（FIT2CLOUD 开源堡垒机）真正的指纹 =====
     # 只有厂商自报的名字才算数：Fit2Cloud 的证书、页面里的 jumpserver 品牌词。
     _s(Field.TITLE, "jumpserver", T.BASTION, "JumpServer", "JumpServer 堡垒机", 8.0),
     _s(Field.BODY, "jumpserver", T.BASTION, "JumpServer", "JumpServer 堡垒机", 5.0),
     _s(Field.CERT, "fit2cloud", T.BASTION, "JumpServer", "JumpServer 堡垒机", 8.0),
     _s(Field.CERT, "o=jumpserver", T.BASTION, "JumpServer", "JumpServer 堡垒机", 7.0),
-
     # 捷普设备的管理口 SSH banner（实测 225/226/233 均为 SSH-2.0-JSH）
     _s(Field.BANNER, "ssh-2.0-jsh", T.APPLIANCE, "捷普", "捷普设备（SSH 标识 JSH）", 3.5),
-
     # ===== 品牌词（正文 / 静态资源 / 404 页）=====
     # 只定厂商，不定型号：型号仍要标题或知识库；但"厂商正确"已经比"未识别"有用得多。
     _s(Field.BRAND, "捷普", T.APPLIANCE, "捷普", "捷普设备（品牌词）", 5.0),
@@ -194,29 +205,41 @@ SIGNATURES = (
     _s(Field.BRAND, "安恒", T.APPLIANCE, "安恒", "安恒设备", 5.0),
     _s(Field.BRAND, "H3C", T.APPLIANCE, "H3C", "新华三设备", 5.0),
     _s(Field.BRAND, "Fortinet", T.APPLIANCE, "Fortinet", "Fortinet 设备", 5.0),
-
     # 类型词（不带厂商）：说明"这是什么设备"，不能推出厂商
     _s(Field.TITLE, "堡垒机", T.BASTION, "", "堡垒机", 4.5),
     _s(Field.TITLE, "应用防火墙", T.WAF, "", "WEB 应用防火墙", 6.0),
     _s(Field.TITLE, "安全管理系统", T.NET_MGMT, "", "安全管理系统", 5.0),
     _s(Field.TITLE, "nac", T.NAC, "", "NAC 准入控制", 3.0),
     _s(Field.TITLE, "网络信息", T.NET_MGMT, "", "网络信息管理平台", 3.0),
-
     # ===== 华为 / H3C / 锐捷 =====
     _s(Field.TITLE, "ibmc", T.IBMC, "Huawei", "华为 iBMC 带外管理", 7.0, "实测：iBMC Login 页面"),
     _s(Field.TITLE, "idrac", T.IBMC, "Dell", "Dell iDRAC", 5.0),
     _s(Field.TITLE, "integrated dell", T.IBMC, "Dell", "Dell iDRAC", 5.0),
     _s(Field.TITLE, "xclarity", T.IBMC, "Lenovo", "联想 XClarity", 5.0),
     _s(Field.TITLE, "supermicro", T.IBMC, "Supermicro", "Supermicro BMC", 5.0),
-    _s(Field.CERT_CN, "quidway", T.SWITCH, "Huawei", "华为 Quidway 交换机", 7.0,
-       "实测：CN=Quidway,O=FutureMatrix"),
+    _s(
+        Field.CERT_CN,
+        "quidway",
+        T.SWITCH,
+        "Huawei",
+        "华为 Quidway 交换机",
+        7.0,
+        "实测：CN=Quidway,O=FutureMatrix",
+    ),
     _s(Field.CERT, "o=huawei", T.NET_MGMT, "Huawei", "华为设备", 4.0),
     _s(Field.CERT, "l=shenzhen", T.NET_MGMT, "Huawei", "华为设备", 3.5),
     _s(Field.SERVER, "sw1", T.SWITCH, "Huawei", "华为交换机", 4.0, "实测：Server: sw1 / sw3"),
     _s(Field.SERVER, "sw2", T.SWITCH, "Huawei", "华为交换机", 4.0),
     _s(Field.SERVER, "sw3", T.SWITCH, "Huawei", "华为交换机", 4.0),
-    _s(Field.PATH, "/simple/view/login.html", T.SWITCH, "Huawei", "华为 Quidway 交换机", 5.0,
-       "实测：华为交换机登录路径特征"),
+    _s(
+        Field.PATH,
+        "/simple/view/login.html",
+        T.SWITCH,
+        "Huawei",
+        "华为 Quidway 交换机",
+        5.0,
+        "实测：华为交换机登录路径特征",
+    ),
     _s(Field.TITLE, "usg", T.FIREWALL, "Huawei", "华为 USG 防火墙", 4.0),
     _s(Field.TITLE, "secgate", T.FIREWALL, "Huawei", "华为 SecGate 防火墙", 4.0),
     _s(Field.TITLE, "h3c", T.NET_MGMT, "H3C", "新华三设备", 4.0),
@@ -227,7 +250,6 @@ SIGNATURES = (
     _s(Field.TITLE, "小米路由器", T.ROUTER, "Xiaomi", "小米路由器", 8.0),
     _s(Field.TITLE, "ikuai", T.ROUTER, "iKuai", "爱快路由", 5.0),
     _s(Field.TITLE, "爱快", T.ROUTER, "iKuai", "爱快路由", 5.0),
-
     # ===== 国外安全 / 网络设备 =====
     _s(Field.SERVER, "fortigate", T.FIREWALL, "Fortinet", "FortiGate 防火墙", 5.0),
     _s(Field.SERVER, "fortiweb", T.WAF, "Fortinet", "FortiWeb WAF", 5.0),
@@ -245,7 +267,6 @@ SIGNATURES = (
     _s(Field.TITLE, "luci", T.ROUTER, "OpenWrt", "OpenWrt LuCI", 4.0),
     _s(Field.TITLE, "tp-link", T.ROUTER, "TP-Link", "TP-Link 设备", 4.0),
     _s(Field.TITLE, "zyxel", T.NET_MGMT, "Zyxel", "Zyxel 设备", 4.0),
-
     # ===== 中文通用设备名 =====
     _s(Field.TITLE, "防火墙", T.FIREWALL, "", "防火墙", 3.5),
     _s(Field.TITLE, "安全网关", T.FIREWALL, "", "安全网关", 3.5),
@@ -257,14 +278,12 @@ SIGNATURES = (
     _s(Field.TITLE, "存储", T.STORAGE, "", "存储设备", 3.0),
     _s(Field.TITLE, "监控", T.MONITOR, "", "监控系统", 2.5),
     _s(Field.TITLE, "网关", T.ROUTER, "", "网关", 2.0),
-
     # ===== 摄像头 =====
     _s(Field.SERVER, "hikvision", T.CAMERA, "Hikvision", "海康威视", 5.0),
     _s(Field.SERVER, "dahua", T.CAMERA, "Dahua", "大华股份", 5.0),
     _s(Field.TITLE, "hikvision", T.CAMERA, "Hikvision", "海康威视", 5.0),
     _s(Field.TITLE, "大华", T.CAMERA, "Dahua", "大华股份", 5.0),
     _s(Field.TITLE, "uniview", T.CAMERA, "Uniview", "宇视科技", 5.0),
-
     # ===== Web / 应用平台 =====
     # 这些是**软件**，不是设备品牌：`Server: nginx` 只能说明"跑着 nginx"，
     # 不能说明这台设备是"nginx 牌的"。设备厂商交给标题/证书这类产品级证据。
@@ -302,7 +321,6 @@ SIGNATURES = (
     _s(Field.TITLE, "proxmox", T.CLOUD, "Proxmox", "Proxmox VE", 5.0),
     _s(Field.TITLE, "esxi", T.CLOUD, "VMware", "VMware ESXi", 4.5),
     _s(Field.TITLE, "vmware", T.CLOUD, "VMware", "VMware", 4.0),
-
     # ===== 技术栈（Cookie / 正文） =====
     _s(Field.COOKIE, "phpsessid", T.PHP, "", "PHP 会话", 5.0, "Set-Cookie 出现 PHPSESSID"),
     _s(Field.COOKIE, "think_lang", T.PHP, "", "ThinkPHP", 5.0),
@@ -311,7 +329,6 @@ SIGNATURES = (
     _s(Field.COOKIE, "laravel_session", T.PHP, "", "Laravel", 5.0),
     _s(Field.BODY, "powered by php", T.PHP, "", "PHP", 4.0),
     _s(Field.BODY, "thinkphp", T.PHP, "", "ThinkPHP", 4.5),
-
     # ===== 协议 banner =====
     _s(Field.BANNER, "ssh-2.0-openssh", T.LINUX, "", "Linux (OpenSSH)", 3.0),
     _s(Field.BANNER, "openssh", T.LINUX, "", "Linux (OpenSSH)", 2.5),
@@ -327,7 +344,6 @@ SIGNATURES = (
     _s(Field.BANNER, "microsoft ftp", T.WINDOWS, "Microsoft", "Windows FTP", 4.0),
     _s(Field.BANNER, "postfix", T.MAIL, "Postfix", "Postfix 邮件服务", 4.0),
     _s(Field.BANNER, "exim", T.MAIL, "Exim", "Exim 邮件服务", 4.0),
-
     # ===== 认证域 =====
     _s(Field.WWW_AUTH, "fortigate", T.FIREWALL, "Fortinet", "FortiGate 防火墙", 5.0),
     _s(Field.WWW_AUTH, "cisco", T.NET_MGMT, "Cisco", "Cisco 设备", 4.0),
@@ -363,7 +379,6 @@ def find_signatures(field: str, value: str) -> list[Sig]:
         return []
     low = value.lower()
     return [s for s in SIGNATURES if s.field == field and s.needle in low]
-
 
 
 # ==========================================================================
@@ -406,6 +421,7 @@ APP_SIGNATURES: list[Sig] = [
     _s(Field.TITLE, "typecho", T.WEBAPP, "Typecho", "Typecho", 8.0),
     _s(Field.TITLE, "zabbix", T.WEBAPP, "Zabbix", "Zabbix", 8.5),
 ]
+
 
 # 合并应用指纹：按 (字段, 特征, 类型, 厂商, 产品) 去重，避免与已有签名重复
 def _merge_app_signatures(base, extra):

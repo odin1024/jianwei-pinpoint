@@ -7,6 +7,7 @@
 只有在 WAF 日志、mod_dumpio / nginx $request_body 落盘、或 IDS 告警流中才能命中。
 扫描前会检查日志字段是否满足规则所需，缺失时在报告中显式标注"不可覆盖"。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

@@ -91,7 +91,7 @@ def test_token_with_metacharacters_is_escaped_not_injected(kind, token):
         assert token not in out, "令牌未转义就写进了脚本"
 
 
-@pytest.mark.parametrize("token", ["bad\"token", "bad`token`", "bad$token", "a b c"])
+@pytest.mark.parametrize("token", ['bad"token', "bad`token`", "bad$token", "a b c"])
 def test_sh_token_roundtrip(token):
     """sh 脚本取出的令牌必须与原始令牌逐字节相同。"""
     import shutil
@@ -101,8 +101,7 @@ def test_sh_token_roundtrip(token):
         pytest.skip("环境里没有 sh")
 
     out = agentkit.render("linux", "http://x.local", token)
-    lines = [ln for ln in out.splitlines()
-             if ln.startswith("_P2S_TOKEN_DEFAULT=") or ln.startswith("TOKEN=")]
+    lines = [ln for ln in out.splitlines() if ln.startswith("_P2S_TOKEN_DEFAULT=") or ln.startswith("TOKEN=")]
     harness = "\n".join(lines) + '\nprintf "%s" "$TOKEN"\n'
     r = subprocess.run(["sh", "-c", harness], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -141,15 +140,16 @@ def test_download_endpoint_rejects_injection():
     from p2s.console.deps import ADMIN_PASSWORD, ADMIN_USER
 
     with TestClient(app) as c:
-        assert c.post("/api/login",
-                      json={"username": ADMIN_USER, "password": ADMIN_PASSWORD}).status_code == 200
-        r = c.get("/api/agent/download",
-                  params={"os": "linux", "base": 'http://x"; echo PWNED; #'})
+        assert (
+            c.post("/api/login", json={"username": ADMIN_USER, "password": ADMIN_PASSWORD}).status_code == 200
+        )
+        r = c.get("/api/agent/download", params={"os": "linux", "base": 'http://x"; echo PWNED; #'})
         assert r.status_code == 400
         assert "PWNED" not in r.text
 
 
 # ---------------------------------------------------------------- P2 回归
+
 
 def test_hardening_secret_not_hardcoded():
     """签名密钥必须是每部署随机、可持久化，不能是源码常量。"""
@@ -158,7 +158,7 @@ def test_hardening_secret_not_hardcoded():
     k = signing_secret()
     assert k != b"p2s-hardening-v1"
     assert len(k) >= 32
-    assert signing_secret() == k          # 同进程内稳定，令牌才可校验
+    assert signing_secret() == k  # 同进程内稳定，令牌才可校验
 
 
 def test_hardening_token_unforgeable_with_old_constant():
@@ -168,8 +168,7 @@ def test_hardening_token_unforgeable_with_old_constant():
     from p2s.console.hardening_api import _sign
 
     host, ah, exp = "10.0.0.7", "deadbeef", "2026-11-09T00:00:00Z"
-    forged = _hmac.new(b"p2s-hardening-v1", f"{host}|{ah}|{exp}".encode(),
-                       hashlib.sha256).hexdigest()
+    forged = _hmac.new(b"p2s-hardening-v1", f"{host}|{ah}|{exp}".encode(), hashlib.sha256).hexdigest()
     assert _sign(host, ah, exp) != forged
 
 
@@ -194,15 +193,18 @@ def offline_dns(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
 
-@pytest.mark.parametrize("url", [
-    "http://169.254.169.254/latest/meta-data/",
-    "http://127.0.0.1:8848/api/assets",
-    "http://[::1]/",
-    "ftp://example.com/x",
-    "not-a-url",
-    "http://metadata.attacker.test/",   # DNS 指向元数据地址
-    "http://loopback.attacker.test/",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://127.0.0.1:8848/api/assets",
+        "http://[::1]/",
+        "ftp://example.com/x",
+        "not-a-url",
+        "http://metadata.attacker.test/",  # DNS 指向元数据地址
+        "http://loopback.attacker.test/",
+    ],
+)
 def test_webhook_ssrf_blocked(url, offline_dns):
     from fastapi import HTTPException
 
@@ -212,11 +214,14 @@ def test_webhook_ssrf_blocked(url, offline_dns):
         validate_webhook_url(url)
 
 
-@pytest.mark.parametrize("url", [
-    "https://open.feishu.cn/open-apis/bot/v2/hook/abc",
-    "http://10.20.30.40:8080/hook",       # 内网 IM 机器人是正常用法
-    "https://hooks.example.com/x",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://open.feishu.cn/open-apis/bot/v2/hook/abc",
+        "http://10.20.30.40:8080/hook",  # 内网 IM 机器人是正常用法
+        "https://hooks.example.com/x",
+    ],
+)
 def test_webhook_legit_allowed(url, offline_dns):
     from p2s.console.deps import validate_webhook_url
 
@@ -236,8 +241,11 @@ def test_asset_redaction_preserves_hashes():
 
     h = hashlib.sha256(b"fixture").hexdigest()
     src = {
-        "host": "10.0.0.1", "favicon": h, "asset_fingerprints": [h],
-        "php_version": "8.4.27", "note": "正常备注",
+        "host": "10.0.0.1",
+        "favicon": h,
+        "asset_fingerprints": [h],
+        "php_version": "8.4.27",
+        "note": "正常备注",
         "processes": [{"cmdline": cmd}],
         "evidence": [code],
     }
@@ -251,6 +259,7 @@ def test_asset_redaction_preserves_hashes():
 
 
 # ---------------------------------------------------------------- 并发写入回归
+
 
 def test_atomic_write_uses_unique_temp_name(tmp_path):
     """共用固定 .tmp 名会让并发写互相覆盖，正文件可能变成半截内容。"""
@@ -330,7 +339,7 @@ def test_schedule_write_is_serialized():
     assert ops_api._sched_lock is not None
 
 
-@pytest.mark.parametrize("token", ["bad\"token", "bad`token`", "bad$token", "p@ss w0rd!"])
+@pytest.mark.parametrize("token", ['bad"token', "bad`token`", "bad$token", "p@ss w0rd!"])
 def test_powershell_token_roundtrip(token):
     """PowerShell 脚本取出的令牌必须与原始令牌逐字符相同。"""
     import shutil
@@ -342,7 +351,10 @@ def test_powershell_token_roundtrip(token):
 
     out = agentkit.render("windows", "http://x.local", token)
     line = next(ln for ln in out.splitlines() if "if (-not $Token)" in ln)
-    r = subprocess.run([ps, "-NoProfile", "-Command", line + "; [Console]::Out.Write($Token)"],
-                       capture_output=True, text=True)
+    r = subprocess.run(
+        [ps, "-NoProfile", "-Command", line + "; [Console]::Out.Write($Token)"],
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0, r.stderr
     assert r.stdout == token

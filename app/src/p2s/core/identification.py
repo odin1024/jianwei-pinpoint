@@ -18,6 +18,7 @@
   端口画像只作兜底。因为端口只能说明"有个 Web 服务"，
   标签才能说明"这是台什么设备"。
 """
+
 from __future__ import annotations
 
 import re
@@ -111,8 +112,12 @@ def assess_liveness(services: list[Any], open_ports: list[int]) -> Liveness:
                 "疑似出口 NAT / tarpit 拦截，非真实存活主机"
             ),
         )
-    return Liveness(alive=False, meaningful_services=[], noise_ports=[],
-                    reason="端口探测无响应，主机离线或被防火墙完全拦截")
+    return Liveness(
+        alive=False,
+        meaningful_services=[],
+        noise_ports=[],
+        reason="端口探测无响应，主机离线或被防火墙完全拦截",
+    )
 
 
 def detect_noise_ports(all_open_port_sets: list[list[int]]) -> set[int]:
@@ -176,8 +181,9 @@ def apply_noise_ports(profiles: list[Any]) -> set[int]:
 #: T1 产品级：页面标题、TLS 证书、证书 CN、登录路径、认证域 —— 设备自己写明的身份
 #: T2 服务级：Server 头、协议 banner、Cookie、响应正文 —— 只说明"跑着什么软件"
 #: T3 推断级：端口画像、MAC OUI —— 只能作兜底，且必须显式标注
-TIER1_FIELDS = frozenset({Field.TITLE, Field.META, Field.BRAND, Field.CERT, Field.CERT_CN,
-                          Field.PATH, Field.WWW_AUTH})
+TIER1_FIELDS = frozenset(
+    {Field.TITLE, Field.META, Field.BRAND, Field.CERT, Field.CERT_CN, Field.PATH, Field.WWW_AUTH}
+)
 TIER2_FIELDS = frozenset({Field.SERVER, Field.BANNER, Field.COOKIE, Field.BODY})
 
 #: T2 证据的折算系数：服务级证据永远不能压过同权重的产品级证据
@@ -231,7 +237,11 @@ def classify(
             if cn:
                 observations.append((Field.CERT_CN, cn, svc))
         if getattr(svc, "banner", None) and getattr(svc, "proto", "") in (
-            "ssh", "ftp", "smtp", "imap", "tcp"
+            "ssh",
+            "ftp",
+            "smtp",
+            "imap",
+            "tcp",
         ):
             observations.append((Field.BANNER, svc.banner, svc))
         if getattr(svc, "cookie", None):
@@ -247,7 +257,7 @@ def classify(
         if getattr(svc, "body_sample", None):
             observations.append((Field.BODY, svc.body_sample, svc))
         # 品牌词（正文/静态资源/404 页扫出来的厂商名）：产品级证据
-        for brand in (getattr(svc, "brand_hints", None) or []):
+        for brand in getattr(svc, "brand_hints", None) or []:
             observations.append((Field.BRAND, brand, svc))
 
     # ---- 签名匹配 ----
@@ -330,8 +340,12 @@ def classify(
         # 最高分结论来自哪级证据：决定置信度上限与展示口径
         from_tier1 = bool(top_fields & TIER1_FIELDS)
         res.product_source = _FIELD_SOURCE.get(
-            next((s.field for s, _ in top_hits if s.field in TIER1_FIELDS),
-                 top_hits[0][0].field if top_hits else Field.TITLE), "")
+            next(
+                (s.field for s, _ in top_hits if s.field in TIER1_FIELDS),
+                top_hits[0][0].field if top_hits else Field.TITLE,
+            ),
+            "",
+        )
 
         # 厂商只认产品级证据：
         #   1) 最高分结论自带厂商 → 用它；
@@ -345,23 +359,26 @@ def classify(
                         res.vendor = vd
                         break
         if res.vendor:
-            res.vendor_source = next(
-                (
-                    _FIELD_SOURCE.get(sig.field, "")
-                    for (sig, _) in top_hits
-                    if sig.vendor == res.vendor and sig.field in TIER1_FIELDS
-                ),
-                "",
-            ) or "candidate"
+            res.vendor_source = (
+                next(
+                    (
+                        _FIELD_SOURCE.get(sig.field, "")
+                        for (sig, _) in top_hits
+                        if sig.vendor == res.vendor and sig.field in TIER1_FIELDS
+                    ),
+                    "",
+                )
+                or "candidate"
+            )
 
         total = sum(scores.values())
         strength = min(1.0, top / 8.0)
         dominance = top / total if total else 0
         conf = 0.35 + dominance * 0.35 + strength * 0.30
         if not from_tier1:
-            conf = min(conf, 0.72)   # 只靠 Server 头/banner 得出的结论，不许显得很确定
+            conf = min(conf, 0.72)  # 只靠 Server 头/banner 得出的结论，不许显得很确定
         res.confidence = round(min(0.98, conf), 2)
-        for (sig, svc) in details.get((dtype, vendor, product), []):
+        for sig, svc in details.get((dtype, vendor, product), []):
             src = {
                 Field.SERVER: "Server 头",
                 Field.TITLE: "页面标题",
@@ -394,10 +411,14 @@ def classify(
         # 次优候选
         for (dt, vd, pr), sc in ranked[1:4]:
             if sc >= top * 0.40:
-                res.candidates.append({
-                    "label": pr or TYPE_LABELS.get(dt, dt),
-                    "type": dt, "vendor": vd, "score": round(sc, 1),
-                })
+                res.candidates.append(
+                    {
+                        "label": pr or TYPE_LABELS.get(dt, dt),
+                        "type": dt,
+                        "vendor": vd,
+                        "score": round(sc, 1),
+                    }
+                )
     else:
         # ---- 端口画像兜底 ----
         # 只用「真的有过有效响应」的端口：NAT/tarpit 网段里 25/110/143 连得上但零响应，
@@ -455,9 +476,22 @@ def classify(
     _js = " ".join((getattr(s, "js_hints", "") or "") for s in (services or [])).strip()
     if _js and res.vendor and res.product_source in ("port", "server", "banner", ""):
         # 取**出现次数最多**的产品线词，而不是列表顺序（i18n 里 VPN 出现极多，易误选）
-        _cand = [w for w in ("安全感知平台", "信息审计", "准入控制", "运维审计",
-                             "管控平台", "管理平台", "防火墙", "SSL VPN", "SSLVPN", "VPN")
-                 if w.lower() in _js.lower()]
+        _cand = [
+            w
+            for w in (
+                "安全感知平台",
+                "信息审计",
+                "准入控制",
+                "运维审计",
+                "管控平台",
+                "管理平台",
+                "防火墙",
+                "SSL VPN",
+                "SSLVPN",
+                "VPN",
+            )
+            if w.lower() in _js.lower()
+        ]
         _word = max(_cand, key=lambda w: _js.lower().count(w.lower())) if _cand else ""
         if _word:
             res.product = f"{res.vendor}{_word}（静态资源）"

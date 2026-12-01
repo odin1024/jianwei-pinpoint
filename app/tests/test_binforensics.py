@@ -1,4 +1,5 @@
 """二进制取证（M5）测试：用真实 PE 与合成 ELF 验证解析与判定优先级。"""
+
 from __future__ import annotations
 
 import struct
@@ -37,7 +38,7 @@ def test_pe_synthetic_timestamp():
 
 def _elf_with_notes(build_id: bytes, comment: str) -> bytes:
     """构造一个带 .note.gnu.build-id 与 .comment 的最小 ELF64 可解析结构。"""
-    note = struct.pack("<III", 4, len(build_id), 3) + b"GNU\0" 
+    note = struct.pack("<III", 4, len(build_id), 3) + b"GNU\0"
     note += build_id + b"\0" * ((4 - len(build_id) % 4) % 4)
     comment_bytes = b"GCC: (" + comment.encode() + b")\0"
     notes_off = 0x100
@@ -48,14 +49,14 @@ def _elf_with_notes(build_id: bytes, comment: str) -> bytes:
 
     buf = bytearray(shoff + 64 * 4)
     buf[0:4] = b"\x7fELF"
-    buf[4] = 2      # ELFCLASS64
-    buf[5] = 1      # little endian
+    buf[4] = 2  # ELFCLASS64
+    buf[5] = 1  # little endian
     struct.pack_into("<Q", buf, 0x28, shoff)
     struct.pack_into("<H", buf, 0x3A, 64)
     struct.pack_into("<H", buf, 0x3C, 4)
-    buf[notes_off:notes_off + len(note)] = note
-    buf[comment_off:comment_off + len(comment_bytes)] = comment_bytes
-    buf[shstrtab_off:shstrtab_off + len(shstrtab)] = shstrtab
+    buf[notes_off : notes_off + len(note)] = note
+    buf[comment_off : comment_off + len(comment_bytes)] = comment_bytes
+    buf[shstrtab_off : shstrtab_off + len(shstrtab)] = shstrtab
 
     def section(i, name_off, stype, off, size):
         base = shoff + i * 64
@@ -65,7 +66,7 @@ def _elf_with_notes(build_id: bytes, comment: str) -> bytes:
         struct.pack_into("<Q", buf, base + 0x20, size)
 
     section(0, 0, 0, 0, 0)
-    section(1, 1, 7, notes_off, len(note))                     # SHT_NOTE
+    section(1, 1, 7, notes_off, len(note))  # SHT_NOTE
     section(2, len(b"\0.note.gnu.build-id"), 1, comment_off, len(comment_bytes))
     section(3, len(b"\0.note.gnu.build-id\0.comment"), 3, shstrtab_off, len(shstrtab))
     return bytes(buf)
@@ -82,8 +83,8 @@ def test_elf_build_id_and_comment(tmp_path: Path):
 
 
 def test_built_before_fix_boundary():
-    assert bf.built_before_fix("2026-10-19T15:16:58+00:00") is True    # 早于补丁日
-    assert bf.built_before_fix("2026-10-25T00:00:00+00:00") is False   # 晚于
+    assert bf.built_before_fix("2026-10-19T15:16:58+00:00") is True  # 早于补丁日
+    assert bf.built_before_fix("2026-10-25T00:00:00+00:00") is False  # 晚于
     assert bf.built_before_fix(None) is None
 
 
@@ -102,8 +103,9 @@ def test_verdict_priority():
 
 def test_markers_roundtrip(tmp_path: Path):
     mf = tmp_path / "markers.json"
-    mf.write_text('[{"id":"a","format":"ascii","pattern":"PHP_PATCH_MARK","meaning":"patched"}]',
-                  encoding="utf-8")
+    mf.write_text(
+        '[{"id":"a","format":"ascii","pattern":"PHP_PATCH_MARK","meaning":"patched"}]', encoding="utf-8"
+    )
     markers = bf.load_markers(mf)
     assert len(markers) == 1
     hits = bf.match_markers(b"...PHP_PATCH_MARK...", markers)

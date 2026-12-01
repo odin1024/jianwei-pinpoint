@@ -5,6 +5,7 @@
   1. 用 markers.json 里记录的真实字符串构造最小样本 → 验证判定逻辑；
   2. 校验"三分支全部可区分"这一事实没有被意外破坏。
 """
+
 from __future__ import annotations
 
 import json
@@ -26,7 +27,8 @@ def test_all_branches_distinguishable() -> None:
     for branch, row in matrix.items():
         for marker, values in row.items():
             assert values["unpatched"] != values["patched"], (
-                f"{branch} 分支上 {marker} 无法区分补丁状态 —— 该标记应被移除或降级")
+                f"{branch} 分支上 {marker} 无法区分补丁状态 —— 该标记应被移除或降级"
+            )
     s = pm.summary()
     assert s["all_branches_distinguishable"] is True
 
@@ -76,12 +78,14 @@ def test_match_conflict_when_both_signals() -> None:
 
 def test_match_real_ish_patched_binary() -> None:
     """模拟真实已补丁二进制：同时含全部 4 条"新增"标记，且旧文案已消失。"""
-    blob = _blob([
-        b"zend_handle_delayed_oom",
-        b"zend_set_memory_hard_limit_percent",
-        b"memory_hard_limit_percent",
-        b"Hard memory limit of %zu bytes exhausted",
-    ])
+    blob = _blob(
+        [
+            b"zend_handle_delayed_oom",
+            b"zend_set_memory_hard_limit_percent",
+            b"memory_hard_limit_percent",
+            b"Hard memory limit of %zu bytes exhausted",
+        ]
+    )
     r = pm.match_binary(blob)
     assert r["verdict"] == "patched"
     assert len(r["hits"]) >= 4
@@ -95,6 +99,7 @@ def test_match_real_ish_unpatched_binary() -> None:
 
 
 # ---------------------------------------------------------------- 运行时
+
 
 def test_runtime_unpatched() -> None:
     r = pm.match_runtime("bool(false)")

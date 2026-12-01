@@ -1,4 +1,5 @@
 """一次性票据与计划指纹的测试。"""
+
 from __future__ import annotations
 
 import json
@@ -9,10 +10,12 @@ import pytest
 from p2s.core import hardening as H
 
 TARGET = "/etc/php/8.3/fpm/php.ini"
-HR = {"settings": [
-    {"name": "session.upload_progress.enabled", "actual": "1"},
-    {"name": "session.use_strict_mode", "actual": "0"},
-]}
+HR = {
+    "settings": [
+        {"name": "session.upload_progress.enabled", "actual": "1"},
+        {"name": "session.use_strict_mode", "actual": "0"},
+    ]
+}
 
 
 def _actions() -> list[dict]:

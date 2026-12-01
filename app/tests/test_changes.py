@@ -1,4 +1,5 @@
 """R-03 跨主机噪声端口 + R-07 资产变化检测。"""
+
 from __future__ import annotations
 
 
@@ -59,7 +60,7 @@ def test_common_but_meaningful_port_is_not_noise():
     profiles = []
     for i in range(6):
         p = _profile(f"10.0.1.{i}", [25, 80, 110, 143])
-        p.meaningful_ports = [80] if i < 5 else []      # 5/6 有真实 HTTP 响应
+        p.meaningful_ports = [80] if i < 5 else []  # 5/6 有真实 HTTP 响应
         profiles.append(p)
 
     noise = apply_noise_ports(profiles)
@@ -101,4 +102,3 @@ def test_scan_result_carries_changes():
     r = ScanResult(scan_id="x", kind="discover", started_at="t")
     r.changes = [{"host": "10.0.0.1", "kind": "new", "at": "t"}]
     assert r.to_dict()["changes"][0]["kind"] == "new"
-

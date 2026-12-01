@@ -29,6 +29,7 @@ from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩�
 
 router = APIRouter()
 
+
 class AssetIn(BaseModel):
     host: str
     group: str = "default"
@@ -128,18 +129,39 @@ def api_restore_asset(body: dict[str, Any]) -> dict:
 @router.get("/api/assets/export")
 def api_export_assets() -> Response:
     assets = _load_assets()
-    rows: list[list[Any]] = [[
-        "host", "device_type", "device_label", "vendor", "php_present",
-        "php_version", "sapi", "exposure", "risk", "open_ports", "group", "owner",
-    ]]
+    rows: list[list[Any]] = [
+        [
+            "host",
+            "device_type",
+            "device_label",
+            "vendor",
+            "php_present",
+            "php_version",
+            "sapi",
+            "exposure",
+            "risk",
+            "open_ports",
+            "group",
+            "owner",
+        ]
+    ]
     for a in assets:
-        rows.append([
-            a.get("host", ""), a.get("device_type", ""), a.get("device_label", ""),
-            a.get("vendor") or "", a.get("php_present"), a.get("php_version") or "",
-            a.get("sapi") or "", a.get("exposure", ""), a.get("risk", ""),
-            " ".join(str(p) for p in a.get("open_ports", [])),
-            a.get("group") or "", a.get("owner") or "",
-        ])
+        rows.append(
+            [
+                a.get("host", ""),
+                a.get("device_type", ""),
+                a.get("device_label", ""),
+                a.get("vendor") or "",
+                a.get("php_present"),
+                a.get("php_version") or "",
+                a.get("sapi") or "",
+                a.get("exposure", ""),
+                a.get("risk", ""),
+                " ".join(str(p) for p in a.get("open_ports", [])),
+                a.get("group") or "",
+                a.get("owner") or "",
+            ]
+        )
     return _csv_response(rows, "p2s-assets.csv")
 
 
@@ -154,8 +176,10 @@ def api_php_exposure() -> dict:
     # 资产上的 exposure/host_reason 才是**权威结论**（它已经过 changelog / 补丁标志校正），
     # 单凭版本号重新 classify 会和它打架（出现过"已修复"配"低于基线，受影响"）。
     _EXPOSURE2STATUS = {
-        "exposed": "vulnerable", "patched": "patched",
-        "unknown": "unknown", "not_php": "not_php",
+        "exposed": "vulnerable",
+        "patched": "patched",
+        "unknown": "unknown",
+        "not_php": "not_php",
     }
     for a in assets:
         v = classify(a.get("php_version")) if a.get("php_version") else None
@@ -167,22 +191,29 @@ def api_php_exposure() -> dict:
             reason = v.reason
         if not status:
             status = v.status if v else "unknown"
-        rows.append({
-            "host": a.get("host"),
-            "device_label": a.get("device_label"),
-            "php_version": a.get("php_version"),
-            "php_instances": a.get("php_instances") or [],
-            "sapi": a.get("sapi"),
-            "status": status,
-            "fixed_release": v.fixed_release if v else None,
-            "reason": reason or "未能确定版本",
-            "exposure": a.get("exposure"),
-            "risk": a.get("risk"),
-            "owner": a.get("owner", ""),
-            "group": a.get("group", ""),
-            "remediation": a.get("remediation", []),
-        })
-    rows.sort(key=lambda r: ({"critical": 0, "medium": 1, "low": 2}.get(r.get("risk", "low"), 3), r.get("host") or ""))
+        rows.append(
+            {
+                "host": a.get("host"),
+                "device_label": a.get("device_label"),
+                "php_version": a.get("php_version"),
+                "php_instances": a.get("php_instances") or [],
+                "sapi": a.get("sapi"),
+                "status": status,
+                "fixed_release": v.fixed_release if v else None,
+                "reason": reason or "未能确定版本",
+                "exposure": a.get("exposure"),
+                "risk": a.get("risk"),
+                "owner": a.get("owner", ""),
+                "group": a.get("group", ""),
+                "remediation": a.get("remediation", []),
+            }
+        )
+    rows.sort(
+        key=lambda r: (
+            {"critical": 0, "medium": 1, "low": 2}.get(r.get("risk", "low"), 3),
+            r.get("host") or "",
+        )
+    )
     return {"rows": rows, "fixed_releases": FIXED_RELEASES}
 
 
@@ -214,20 +245,24 @@ def api_remediation() -> dict:
     buckets: dict[str, list[dict]] = {k: [] for k in REM_STATUSES}
     for a in assets:
         st = _effective_status(a)
-        buckets[st].append({
-            "host": a.get("host"),
-            "device_label": a.get("device_label"),
-            "vendor": a.get("vendor"),
-            "exposure": a.get("exposure"),
-            "risk": a.get("risk"),
-            "php_version": a.get("php_version"),
-            "owner": a.get("owner") or "",
-            "ignored_reason": a.get("ignored_reason") or "",
-            "updated_at": a.get("remediation_updated_at") or "",
-            "remediation": (a.get("remediation") or [])[:3],
-            "auto_fixed": (a.get("exposure") == "patched"
-                           and a.get("remediation_status") in (None, "", "pending", "in_progress")),
-        })
+        buckets[st].append(
+            {
+                "host": a.get("host"),
+                "device_label": a.get("device_label"),
+                "vendor": a.get("vendor"),
+                "exposure": a.get("exposure"),
+                "risk": a.get("risk"),
+                "php_version": a.get("php_version"),
+                "owner": a.get("owner") or "",
+                "ignored_reason": a.get("ignored_reason") or "",
+                "updated_at": a.get("remediation_updated_at") or "",
+                "remediation": (a.get("remediation") or [])[:3],
+                "auto_fixed": (
+                    a.get("exposure") == "patched"
+                    and a.get("remediation_status") in (None, "", "pending", "in_progress")
+                ),
+            }
+        )
     total = len(assets)
     return {
         "groups": buckets,

@@ -14,13 +14,14 @@
 模板用 `__占位符__` + `str.replace` 而不是 f-string：
 PowerShell 满是 `{{` `}}` `$()`，套进 f-string 极易漏转义（本模块第一版就因此出错）。
 """
+
 from __future__ import annotations
 
 import json
 
 from .hardening import ACTION_WHITELIST, _now, plan_fingerprint
 
-_PS_TEMPLATE = r'''# php2shell 配置加固包（Windows / PowerShell）—— 由见微 Pinpoint 生成
+_PS_TEMPLATE = r"""# php2shell 配置加固包（Windows / PowerShell）—— 由见微 Pinpoint 生成
 # 主机: __HOST__
 # 目标: __TARGET__
 # 生成: __TS__
@@ -256,9 +257,9 @@ Say "  回执：$receiptPath"
 Say '  把该文件内容贴回平台「加固回执」即完成闭环'
 if (-not $TargetIsCli) { Say '  注意：目标是 FPM/Apache/IIS 的 ini，必须重启对应服务才生效' }
 exit 0
-'''
+"""
 
-_ROLLBACK_TEMPLATE = r'''# 回滚脚本（Windows）—— 把 php.ini 恢复到加固前
+_ROLLBACK_TEMPLATE = r"""# 回滚脚本（Windows）—— 把 php.ini 恢复到加固前
 # 与加固脚本配套：加固成功后写 <目标>.p2s.state 记录「加固后」的 sha。
 # 回滚前先比对当前文件是否仍等于该 sha：不等说明加固后有人改过，直接覆盖会抹掉别人的改动。
 #Requires -Version 5.1
@@ -311,7 +312,7 @@ if ($ExpectSha -and ($now -ne $ExpectSha)) {
 Remove-Item -LiteralPath $StateFile -ErrorAction SilentlyContinue
 Write-Host "[OK] 已从 $($Backup.Name) 回滚；记得重启 PHP 服务"
 exit 0
-'''
+"""
 
 _README_TEMPLATE = """加固包说明（Windows）—— 由见微 Pinpoint 生成
 =========================================================
@@ -375,8 +376,9 @@ def _ps_quote(v: str) -> str:
     return str(v).replace("'", "''")
 
 
-def build_pack(host: str, host_report: dict, target: str, actions: list[dict],
-               ticket: str = "", token: str = "") -> dict[str, str]:
+def build_pack(
+    host: str, host_report: dict, target: str, actions: list[dict], ticket: str = "", token: str = ""
+) -> dict[str, str]:
     """生成 Windows 加固包：harden.ps1 / rollback.ps1 / diff.patch / manifest.json / README.txt。"""
     before_sha = str(host_report.get("ini_sha256") or "")
     php_bin = str(host_report.get("php_bin") or "php.exe")
@@ -386,17 +388,14 @@ def build_pack(host: str, host_report: dict, target: str, actions: list[dict],
     keys = [str(a["key"]) for a in actions]
     pairs = "|".join(sorted(f"{a['key']}={a['value']}" for a in actions))
 
-    apply_lines = "\n".join(
-        f"Apply-IniKV '{_ps_quote(a['key'])}' '{_ps_quote(a['value'])}'" for a in actions)
-    emit_lines = "\n".join(
-        f"Emit-Applied '{_ps_quote(a['key'])}' '{_ps_quote(a['value'])}'" for a in actions)
+    apply_lines = "\n".join(f"Apply-IniKV '{_ps_quote(a['key'])}' '{_ps_quote(a['value'])}'" for a in actions)
+    emit_lines = "\n".join(f"Emit-Applied '{_ps_quote(a['key'])}' '{_ps_quote(a['value'])}'" for a in actions)
     verify_lines = "\n".join(
-        f"if (-not (Test-IniKV '{_ps_quote(a['key'])}' '{_ps_quote(a['value'])}')) "
-        "{ $okAll = $false }"
-        for a in actions)
+        f"if (-not (Test-IniKV '{_ps_quote(a['key'])}' '{_ps_quote(a['value'])}')) {{ $okAll = $false }}"
+        for a in actions
+    )
     keys_ps = "@(" + ", ".join(f"'{_ps_quote(k)}'" for k in keys) + ")"
-    priv_ps = ("@('system','administrators','administrator','trustedinstaller', "
-               "$env:USERNAME.ToLower())")
+    priv_ps = "@('system','administrators','administrator','trustedinstaller', $env:USERNAME.ToLower())"
 
     harden = _PS_TEMPLATE
     for token_name, value in (
@@ -418,38 +417,56 @@ def build_pack(host: str, host_report: dict, target: str, actions: list[dict],
     ):
         harden = harden.replace(token_name, value)
 
-    rollback = (_ROLLBACK_TEMPLATE
-                .replace("__TARGET__", _ps_quote(target))
-                .replace("__BEFORE_SHA__", _ps_quote(before_sha)))
+    rollback = _ROLLBACK_TEMPLATE.replace("__TARGET__", _ps_quote(target)).replace(
+        "__BEFORE_SHA__", _ps_quote(before_sha)
+    )
 
-    diff = "\n".join(
-        ["# 预期的 php.ini 变更（由平台按当前生效值推算）", f"# 文件: {target}", ""]
-        + [f"-{a['key']} = {a['from']}\n+{a['key']} = {a['value']}" for a in actions]
-    ) + "\n"
+    diff = (
+        "\n".join(
+            ["# 预期的 php.ini 变更（由平台按当前生效值推算）", f"# 文件: {target}", ""]
+            + [f"-{a['key']} = {a['from']}\n+{a['key']} = {a['value']}" for a in actions]
+        )
+        + "\n"
+    )
 
-    manifest = json.dumps({
-        "generated_at": ts,
-        "platform": "windows",
-        "host": host,
-        "target": target,
-        "php_bin": php_bin,
-        "before_sha256": before_sha,
-        "plan_hash": plan_hash,
-        "ticket": ticket,
-        "actions": actions,
-        "whitelist": list(ACTION_WHITELIST),
-        "runtime_verified": False,
-        "encoding_safe": True,
-        "discipline": {
-            "reject_symlink": 15, "reject_hardlink": 16, "reject_group_writable": 17,
-            "reject_duplicate": 18, "reject_continuation": 19, "rollback_conflict": 31,
-        },
-        "exit_codes": {
-            "10": "目标不存在", "11": "无写权限", "13": "sha 与记录不一致",
-            "14": "由配置管理工具托管", "21": "包内容与票据不一致",
-            "30": "校验失败已回滚", "31": "回滚检测到冲突",
-        },
-    }, ensure_ascii=False, indent=2) + "\n"
+    manifest = (
+        json.dumps(
+            {
+                "generated_at": ts,
+                "platform": "windows",
+                "host": host,
+                "target": target,
+                "php_bin": php_bin,
+                "before_sha256": before_sha,
+                "plan_hash": plan_hash,
+                "ticket": ticket,
+                "actions": actions,
+                "whitelist": list(ACTION_WHITELIST),
+                "runtime_verified": False,
+                "encoding_safe": True,
+                "discipline": {
+                    "reject_symlink": 15,
+                    "reject_hardlink": 16,
+                    "reject_group_writable": 17,
+                    "reject_duplicate": 18,
+                    "reject_continuation": 19,
+                    "rollback_conflict": 31,
+                },
+                "exit_codes": {
+                    "10": "目标不存在",
+                    "11": "无写权限",
+                    "13": "sha 与记录不一致",
+                    "14": "由配置管理工具托管",
+                    "21": "包内容与票据不一致",
+                    "30": "校验失败已回滚",
+                    "31": "回滚检测到冲突",
+                },
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
+    )
 
     readme = _README_TEMPLATE.format(host=host, target=target, ts=ts, php_bin=php_bin)
 

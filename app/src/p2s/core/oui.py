@@ -8,6 +8,7 @@
   在同网段场景下，MAC 的 OUI 往往能一眼看出设备厂商，
   比任何端口或 HTTP 特征都直接 —— 例如 8c:1c:da 是深信服。
 """
+
 from __future__ import annotations
 
 import platform
@@ -117,7 +118,9 @@ def read_arp_table() -> dict[str, str]:
                 out.setdefault(m.group(1), normalize_mac(m.group(2)))
                 continue
             # ip neigh 格式：192.168.1.1 dev eth0 lladdr 8c:1c:da:45:25:68 REACHABLE
-            m2 = re.search(r"(\d{1,3}(?:\.\d{1,3}){3}).*?lladdr\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})", line)
+            m2 = re.search(
+                r"(\d{1,3}(?:\.\d{1,3}){3}).*?lladdr\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})", line
+            )
             if m2:
                 out.setdefault(m2.group(1), normalize_mac(m2.group(2)))
         if out:

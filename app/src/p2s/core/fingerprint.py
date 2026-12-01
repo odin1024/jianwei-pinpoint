@@ -7,6 +7,7 @@ HTTP 探测、路径/UA 回退阶梯与 SAPI 判定逻辑。
 CLI 看不到设备类型、不做存活判定，Web 能看到。结果不一致。
 现在统一到 discovery，本模块只保留旧接口供 URL 探测与外部调用使用。
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -46,8 +47,9 @@ _SAPI_LABEL = {
 }
 
 
-def fingerprint(url: str, *, timeout: float = 10.0, verify_tls: bool = True,
-                method: str = "GET") -> Fingerprint:
+def fingerprint(
+    url: str, *, timeout: float = 10.0, verify_tls: bool = True, method: str = "GET"
+) -> Fingerprint:
     """采集单个 URL 的版本与 SAPI 指纹（只读）。"""
     fp = Fingerprint(url=url)
     parsed = urlparse(url if "://" in url else f"http://{url}")
@@ -85,8 +87,9 @@ def fingerprint(url: str, *, timeout: float = 10.0, verify_tls: bool = True,
     return fp
 
 
-def fingerprint_paths(base_url: str, paths=("/index.php", "/", "/info.php", "/phpinfo.php"),
-                       *, timeout: float = 10.0) -> list[Fingerprint]:
+def fingerprint_paths(
+    base_url: str, paths=("/index.php", "/", "/info.php", "/phpinfo.php"), *, timeout: float = 10.0
+) -> list[Fingerprint]:
     """对一组路径做指纹采集，返回去重后的结果。"""
     out: list[Fingerprint] = []
     seen: set[str] = set()

@@ -9,6 +9,7 @@
     python scripts/check_deps.py            # 只做离线审计
     python scripts/check_deps.py --online   # 有 pip-audit 时联网查 CVE
 """
+
 from __future__ import annotations
 
 import argparse
@@ -83,7 +84,7 @@ def main() -> int:
     print(f"声明依赖 {len(declared)} 个，源码 import 的顶层模块 {len(used)} 个\n")
 
     #: 由框架间接使用、源码里不会直接 import 的运行时依赖（不能算"未使用"）
-    INDIRECT = {"python-multipart"}       # FastAPI 解析 UploadFile 时自己导入
+    INDIRECT = {"python-multipart"}  # FastAPI 解析 UploadFile 时自己导入
     DEV_TOOLS = {"pytest", "ruff", "coverage"}
 
     unused, dev_only = [], []

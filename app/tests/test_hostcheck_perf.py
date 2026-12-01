@@ -16,6 +16,7 @@ GitHub runner 的系统文件（/opt、/var/lib/php 等）mtime 是**镜像构�
 本测试断言的是"上界"，不是"具体耗时"——机器快慢差异很大，
 断言上界才能跨环境成立。
 """
+
 from __future__ import annotations
 
 import time
@@ -42,9 +43,7 @@ def test_scan_artifacts_respects_time_budget(tmp_path: Path, monkeypatch) -> Non
     hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=3.0)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 25.0, (
-        f"扫描耗时 {elapsed:.1f} 秒，远超 3 秒预算 —— "
-        f"说明又退化成'逐文件算哈希'了")
+    assert elapsed < 25.0, f"扫描耗时 {elapsed:.1f} 秒，远超 3 秒预算 —— 说明又退化成'逐文件算哈希'了"
 
 
 def test_scan_artifacts_truncates_and_reports(tmp_path: Path, monkeypatch) -> None:
@@ -68,8 +67,8 @@ def test_scan_artifacts_truncates_and_reports(tmp_path: Path, monkeypatch) -> No
     assert elapsed < 20.0, f"扫描未按预算收住：{elapsed:.1f} 秒"
     kinds = {a.kind for a in arts}
     assert "scan_truncated" in kinds, (
-        "预算耗尽却没有报告截断 —— 用户会误以为扫描是完整的。"
-        f"实际 kinds={kinds}")
+        f"预算耗尽却没有报告截断 —— 用户会误以为扫描是完整的。实际 kinds={kinds}"
+    )
 
 
 def test_scan_artifacts_default_budget_is_bounded() -> None:
@@ -101,12 +100,11 @@ def test_scan_dirs_is_bounded() -> None:
     """扫描目录列表本身也要有上限 —— 否则目录越多越慢，且无从察觉。"""
     import inspect
 
-
     src = inspect.getsource(hostcheck._scan_dirs)
     limit = getattr(hostcheck, "_MAX_SCAN_DIRS", None)
     assert limit is not None, (
-        "_scan_dirs 没有目录数上限（缺少 _MAX_SCAN_DIRS）："
-        "目录越多，扫描越慢，且没有告警点")
+        "_scan_dirs 没有目录数上限（缺少 _MAX_SCAN_DIRS）：目录越多，扫描越慢，且没有告警点"
+    )
     assert limit > 0 and limit <= 64, f"目录数上限 {limit} 不合理"
     assert "_MAX_SCAN_DIRS" in src, "_scan_dirs 没有实际使用该上限"
 
@@ -122,10 +120,9 @@ def test_run_host_check_completes_quickly() -> None:
     t0 = time.monotonic()
     rep = hostcheck.run_host_check()
     elapsed = time.monotonic() - t0
-    assert elapsed < 90.0, (
-        f"run_host_check 耗时 {elapsed:.1f} 秒 —— "
-        f"在慢机器/CI 上会拖垮整个测试轮次")
+    assert elapsed < 90.0, f"run_host_check 耗时 {elapsed:.1f} 秒 —— 在慢机器/CI 上会拖垮整个测试轮次"
     assert rep is not None
+
 
 def test_run_host_check_respects_total_budget(tmp_path: Path, monkeypatch) -> None:
     """整体取证必须受**总预算**约束，不是只有痕迹扫描受约束。
@@ -156,7 +153,8 @@ def test_run_host_check_respects_total_budget(tmp_path: Path, monkeypatch) -> No
 
     assert elapsed < 45.0, (
         f"run_host_check 在 10 秒预算下耗时 {elapsed:.1f} 秒 —— "
-        f"总预算没有真正约束住整个流程（遍历器可能没看 deadline）")
+        f"总预算没有真正约束住整个流程（遍历器可能没看 deadline）"
+    )
 
 
 def test_iter_recent_files_honors_deadline(tmp_path: Path) -> None:
@@ -175,8 +173,9 @@ def test_iter_recent_files_honors_deadline(tmp_path: Path) -> None:
             os.utime(p, (future, future))
 
     t0 = time.monotonic()
-    got = list(hostcheck._iter_recent_files(
-        [root], hostcheck.datetime.now(), deadline=time.monotonic() + 0.5))
+    got = list(
+        hostcheck._iter_recent_files([root], hostcheck.datetime.now(), deadline=time.monotonic() + 0.5)
+    )
     elapsed = time.monotonic() - t0
 
     assert elapsed < 20.0, f"遍历器未认 deadline，耗时 {elapsed:.1f} 秒"
@@ -210,8 +209,8 @@ def test_run_host_check_survives_hanging_docker(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setattr(subprocess, "run", fake_run)
     # 让容器扫描认为 docker 可用，从而真的走到外部命令
     monkeypatch.setattr(
-        _shutil, "which",
-        lambda name: "/usr/bin/docker" if name in {"docker", "kubectl"} else None)
+        _shutil, "which", lambda name: "/usr/bin/docker" if name in {"docker", "kubectl"} else None
+    )
 
     t0 = time.monotonic()
     rep = hostcheck.run_host_check(budget_seconds=8.0)
@@ -219,7 +218,8 @@ def test_run_host_check_survives_hanging_docker(tmp_path: Path, monkeypatch) -> 
 
     assert elapsed < 45.0, (
         f"docker 卡住时取证耗时 {elapsed:.1f} 秒（预算 8 秒）—— "
-        f"说明容器清点没拿到 deadline 或没按剩余预算收敛")
+        f"说明容器清点没拿到 deadline 或没按剩余预算收敛"
+    )
     assert rep is not None
 
 
@@ -230,9 +230,11 @@ def test_scan_containers_accepts_deadline() -> None:
     from p2s.core import containers
 
     assert "deadline" in inspect.signature(containers.scan_containers).parameters, (
-        "scan_containers 缺少 deadline 参数")
+        "scan_containers 缺少 deadline 参数"
+    )
     assert "deadline" in inspect.signature(containers.scan_kubernetes).parameters, (
-        "scan_kubernetes 缺少 deadline 参数")
+        "scan_kubernetes 缺少 deadline 参数"
+    )
 
 
 def test_scan_containers_stops_at_deadline(monkeypatch) -> None:
@@ -240,8 +242,9 @@ def test_scan_containers_stops_at_deadline(monkeypatch) -> None:
     from p2s.core import containers
 
     monkeypatch.setattr(containers, "docker_available", lambda: True)
-    monkeypatch.setattr(containers, "list_containers",
-                        lambda: [{"id": "a", "image": "php:8.2-fpm", "name": "c1"}])
+    monkeypatch.setattr(
+        containers, "list_containers", lambda: [{"id": "a", "image": "php:8.2-fpm", "name": "c1"}]
+    )
     items, notes = containers.scan_containers(deadline=time.monotonic() - 1)
     assert notes, "超时跳过后必须给出说明"
     assert any("时间预算" in n for n in notes), f"说明里没提预算：{notes}"
@@ -269,13 +272,12 @@ def test_single_huge_directory_is_interruptible(tmp_path: Path) -> None:
         os.utime(p, (future, future))
 
     t0 = time.monotonic()
-    got = list(hostcheck._iter_recent_files(
-        [big], hostcheck.datetime.now(), deadline=time.monotonic() + 0.3))
+    got = list(hostcheck._iter_recent_files([big], hostcheck.datetime.now(), deadline=time.monotonic() + 0.3))
     elapsed = time.monotonic() - t0
 
     assert elapsed < 20.0, (
-        f"单个大目录下遍历耗时 {elapsed:.1f} 秒 —— "
-        f"说明预算检查点不够细（os.walk 会一次性列全目录）")
+        f"单个大目录下遍历耗时 {elapsed:.1f} 秒 —— 说明预算检查点不够细（os.walk 会一次性列全目录）"
+    )
     assert len(got) < 6000, f"没有提前停止（取了 {len(got)} 个）"
 
 
@@ -309,4 +311,5 @@ def test_scan_artifacts_interrupts_in_huge_directory(tmp_path: Path, monkeypatch
     else:
         # 没截断就说明真的扫完了 —— 至少要扫到那些 .php 文件
         assert any(a.kind == "recent_script" for a in arts), (
-            f"既没截断也没扫到文件，说明遍历逻辑坏了：kinds={kinds}")
+            f"既没截断也没扫到文件，说明遍历逻辑坏了：kinds={kinds}"
+        )

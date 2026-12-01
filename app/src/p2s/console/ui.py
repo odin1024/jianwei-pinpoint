@@ -7,6 +7,7 @@
   - 紧凑的行距与信息密度，等宽数字
   - 所有交互走真实后端 API，无任何模拟数据
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -21,7 +22,7 @@ _TDIR = pathlib.Path(__file__).with_name("templates")
 def _load_template(name: str) -> str:
     """从 templates/ 读模板：模板是 HTML 文件，不再是 Python 字符串。"""
     p = _TDIR / name
-    if not p.exists():                      # 兜底：打包漏了资源时给出明确错误
+    if not p.exists():  # 兜底：打包漏了资源时给出明确错误
         raise RuntimeError(f"模板缺失：{p}")
     return p.read_text(encoding="utf-8")
 

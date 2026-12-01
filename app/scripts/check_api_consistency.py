@@ -6,6 +6,7 @@
 
 路由来源优先级：运行中服务的 /openapi.json → 退化为扫描 @router 装饰器。
 """
+
 from __future__ import annotations
 
 import http.cookiejar
@@ -38,18 +39,24 @@ def backend_paths() -> set[str]:
     cj = http.cookiejar.CookieJar()
     op = u.build_opener(u.HTTPCookieProcessor(cj))
     try:
-        op.open(u.Request(f"{BASE}/api/login",
-                          data=json.dumps(credentials()).encode(),
-                          headers={"Content-Type": "application/json"}, method="POST"),
-                timeout=10)
+        op.open(
+            u.Request(
+                f"{BASE}/api/login",
+                data=json.dumps(credentials()).encode(),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            ),
+            timeout=10,
+        )
         raw = op.open(f"{BASE}/openapi.json", timeout=15).read()
         return set(json.loads(raw).get("paths", {}))
     except Exception:
         # 兜底：扫描装饰器（覆盖全部 console 模块）
         found: set[str] = set()
         for f in CONSOLE.glob("*.py"):
-            for m in re.finditer(r'@router\.(?:get|post|patch|delete|put)\(\s*"([^"]+)"',
-                                 f.read_text(encoding="utf-8")):
+            for m in re.finditer(
+                r'@router\.(?:get|post|patch|delete|put)\(\s*"([^"]+)"', f.read_text(encoding="utf-8")
+            ):
                 found.add(m.group(1))
         return found
 
@@ -57,8 +64,8 @@ def backend_paths() -> set[str]:
 def canon(path: str) -> str:
     """把 ${x} / {x} / 具体 ID 统一成 {}；但保留 cancel、export 这类动作名。"""
     p = path.split("?")[0].rstrip("/")
-    p = re.sub(r"\$\{[^}]*\}", "{}", p)          # 模板变量
-    p = re.sub(r"\{[^}]*\}", "{}", p)            # FastAPI 路径参数
+    p = re.sub(r"\$\{[^}]*\}", "{}", p)  # 模板变量
+    p = re.sub(r"\{[^}]*\}", "{}", p)  # FastAPI 路径参数
     # 只把"像 ID"的末段归一（含数字、长 hex、带扩展名）
     p = re.sub(r"/[0-9a-fA-F]{6,}$", "/{}", p)
     p = re.sub(r"/\d+$", "/{}", p)

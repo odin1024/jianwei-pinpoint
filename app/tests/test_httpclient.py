@@ -15,8 +15,17 @@ from p2s.core.httpclient import make_client, proxy_mounts, tls_verify
 
 @pytest.fixture
 def clean_proxy_env(monkeypatch):
-    for k in ("ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy",
-              "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "P2S_VERIFY_TLS"):
+    for k in (
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+        "P2S_VERIFY_TLS",
+    ):
         monkeypatch.delenv(k, raising=False)
     return monkeypatch
 
@@ -69,7 +78,7 @@ def test_explicit_kwargs_win(clean_proxy_env):
 
 
 def test_tls_verify_switch(clean_proxy_env):
-    assert tls_verify() is False          # 内网自签场景默认不校验
+    assert tls_verify() is False  # 内网自签场景默认不校验
     assert tls_verify(default=True) is True
     clean_proxy_env.setenv("P2S_VERIFY_TLS", "1")
     assert tls_verify() is True

@@ -1,4 +1,5 @@
 """品牌词 / 静态资源 / 指纹知识库的回归测试。"""
+
 from __future__ import annotations
 
 from p2s.core.discovery import _asset_refs, _brand_hints
@@ -15,11 +16,11 @@ def test_brand_hints_case_insensitive():
 
 
 def test_asset_refs_same_origin_only():
-    html = '''
+    html = """
     <link rel="stylesheet" href="/static/css/app.css">
     <script src="static/js/app.js?v=3"></script>
     <script src="https://cdn.example.com/analytics.js"></script>
-    '''
+    """
     refs = _asset_refs(html, "http://10.0.0.1:2000")
     assert len(refs) == 2
     assert refs[0].startswith("http://10.0.0.1:2000/")

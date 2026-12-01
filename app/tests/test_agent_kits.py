@@ -1,4 +1,5 @@
 """Agent 采集脚本生成与上报归一化的回归测试。"""
+
 from __future__ import annotations
 
 
@@ -20,8 +21,8 @@ def test_render_windows_has_utf8_bom():
 
     s = agentkit.render("windows", "http://10.0.0.5:18080", "tok-123")
     assert s.startswith("\ufeff")
-    assert "$BaseUrl = \"http://10.0.0.5:18080\"" in s
-    assert "$Token   = \"tok-123\"" in s
+    assert '$BaseUrl = "http://10.0.0.5:18080"' in s
+    assert '$Token   = "tok-123"' in s
     # 中文 Windows 兼容处理
     assert "[Console]::OutputEncoding" in s
     assert "UTF8.GetBytes" in s
@@ -96,8 +97,7 @@ def test_normalize_changelog_hit_wins_over_version():
     """发行版回移补丁：版本号低但 changelog 命中，应判已修复。"""
     from p2s.console.app import _normalize_host_report
 
-    rep = {"php_changelog_hit": "php-common",
-           "installs": [{"path": "/usr/bin/php", "version": "8.1.31"}]}
+    rep = {"php_changelog_hit": "php-common", "installs": [{"path": "/usr/bin/php", "version": "8.1.31"}]}
     inst = _normalize_host_report(rep)["installs"][0]
     assert inst["verdict_status"] == "patched"
     assert inst["needs_action"] is False
@@ -107,10 +107,12 @@ def test_normalize_changelog_hit_wins_over_version():
 def test_normalize_settings_fills_expectations():
     from p2s.console.app import _normalize_host_report
 
-    rep = {"settings": [
-        {"name": "session.upload_progress.enabled", "actual": "On"},
-        {"name": "post_max_size", "actual": "32M"},
-    ]}
+    rep = {
+        "settings": [
+            {"name": "session.upload_progress.enabled", "actual": "On"},
+            {"name": "post_max_size", "actual": "32M"},
+        ]
+    }
     out = _normalize_host_report(rep)["settings"]
     assert out[0]["ok"] is False and out[0]["expected"] == "0"
     assert out[1]["ok"] is True

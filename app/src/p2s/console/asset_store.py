@@ -41,6 +41,7 @@ CREATE TABLE assets (
 CREATE INDEX idx_assets_updated ON assets(updated_at);
 ```
 """
+
 from __future__ import annotations
 
 import atexit
@@ -63,14 +64,13 @@ class AssetStore:
     对外只暴露 ``load()`` / ``save()`` 两个方法，语义与原 JSON 实现一致。
     """
 
-    def __init__(self, db_path: Path, json_path: Path,
-                 redact: Callable[[Any], Any] | None = None) -> None:
+    def __init__(self, db_path: Path, json_path: Path, redact: Callable[[Any], Any] | None = None) -> None:
         self._db_path = Path(db_path)
         self._json_path = Path(json_path)
         self._redact = redact or (lambda x: x)
         self._lock = threading.RLock()
         self._conn: sqlite3.Connection | None = None
-        self._mode = "json"          # "sqlite" | "json"
+        self._mode = "json"  # "sqlite" | "json"
         self._last_error: str | None = None
         # Windows 上未关闭的 sqlite 连接会锁住 .db/.db-wal/.db-shm 文件，
         # 导致数据目录无法删除、无法移动、无法备份。进程退出时必须关闭。
@@ -86,7 +86,6 @@ class AssetStore:
     def last_error(self) -> str | None:
         """最近一次回退的��因（正常时为 None）。"""
         return self._last_error
-
 
     def get(self, host: str) -> dict | None:
         """按 host 取单条资产 —— O(1)，不扫全表。
@@ -104,9 +103,7 @@ class AssetStore:
                         return a
                 return None
             try:
-                row = conn.execute(
-                    "SELECT payload FROM assets WHERE host=?", (key,)
-                ).fetchone()
+                row = conn.execute("SELECT payload FROM assets WHERE host=?", (key,)).fetchone()
             except sqlite3.Error as exc:
                 self._last_error = f"{type(exc).__name__}: {exc}"
                 self._mode = "json"
@@ -220,7 +217,9 @@ class AssetStore:
         try:
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
             conn = sqlite3.connect(
-                str(self._db_path), timeout=15.0, check_same_thread=False,
+                str(self._db_path),
+                timeout=15.0,
+                check_same_thread=False,
             )
             # journal_mode=DELETE 而非 WAL：WAL 会在数据目录里多留
             # .db-wal 与 .db-shm 两个文件，对单机自托管场景没有收益，
@@ -274,7 +273,7 @@ class AssetStore:
         try:
             row = conn.execute("SELECT COUNT(*) FROM assets").fetchone()
             if row and row[0]:
-                return 0                       # 已有数据，不覆盖
+                return 0  # 已有数据，不覆盖
         except sqlite3.Error:
             return 0
         try:
@@ -310,9 +309,7 @@ class AssetStore:
             if conn is None:
                 return self._load_json()
             try:
-                rows = conn.execute(
-                    "SELECT payload FROM assets ORDER BY updated_at DESC, host"
-                ).fetchall()
+                rows = conn.execute("SELECT payload FROM assets ORDER BY updated_at DESC, host").fetchall()
             except sqlite3.Error as exc:
                 self._last_error = f"{type(exc).__name__}: {exc}"
                 self._mode = "json"
@@ -365,7 +362,7 @@ class AssetStore:
                         continue
                     payload = json.dumps(item, ensure_ascii=False)
                     if len(payload.encode("utf-8")) > MAX_ASSET_BYTES:
-                        continue          # 异常大的记录直接丢弃，不撑爆库
+                        continue  # 异常大的记录直接丢弃，不撑爆库
                     rows.append((host, payload, now))
                 with conn:
                     conn.execute("DELETE FROM assets")

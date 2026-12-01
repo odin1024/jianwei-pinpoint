@@ -3,6 +3,7 @@
 控制台模块在 import 时就会创建数据目录并构造 JobManager，
 因此必须在任何 `from p2s...` 之前设置环境变量。
 """
+
 import os
 import tempfile
 

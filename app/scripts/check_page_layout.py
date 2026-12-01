@@ -3,6 +3,7 @@
 起因：CSS 少一个 `}` 导致 44% 规则失效——表格行高 107px、操作列竖排、顶栏按钮掉出视口，
 而 ruff / node --check / HTML 配平 全部通过。只有量计算样式才能发现。
 """
+
 from __future__ import annotations
 
 import http.cookiejar
@@ -150,11 +151,22 @@ DIALOG_PROBE = r"""
 def launch() -> subprocess.Popen:
     profile = pathlib.Path(_udd("layout"))
     return subprocess.Popen(
-        [_chrome(), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-         "--force-device-scale-factor=1", "--window-size=1600,1000",
-         "--no-first-run", "--no-default-browser-check",
-         f"--remote-debugging-port={PORT}", f"--user-data-dir={profile}",
-         "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        [
+            _chrome(),
+            "--headless=new",
+            "--disable-gpu",
+            "--hide-scrollbars",
+            "--force-device-scale-factor=1",
+            "--window-size=1600,1000",
+            "--no-first-run",
+            "--no-default-browser-check",
+            f"--remote-debugging-port={PORT}",
+            f"--user-data-dir={profile}",
+            "about:blank",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def ws_url() -> str:
@@ -182,10 +194,8 @@ class C:
                 return msg.get("result", {})
 
     def ev(self, expr: str, await_promise: bool = False):
-        r = self.call("Runtime.evaluate", expression=expr, returnByValue=True,
-                      awaitPromise=await_promise)
+        r = self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=await_promise)
         return r.get("result", {}).get("value")
-
 
 
 # ---------------------------------------------------------------------------
@@ -204,9 +214,14 @@ def _http(method: str, path: str, body: dict | None = None) -> tuple[int, str]:
     """极简 HTTP 调用（复用已装的 urllib，带 Cookie，不引第三方依赖）。"""
     url = BASE + path
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers={
-        "Content-Type": "application/json",
-    })
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "Content-Type": "application/json",
+        },
+    )
     try:
         with _OPENER.open(req, timeout=30) as r:
             return r.status, r.read().decode("utf-8", "replace")
@@ -234,8 +249,9 @@ def _seed_assets() -> list[str]:
     for host in SEED_HOSTS:
         if host in before:
             continue
-        code, _ = _http("POST", "/api/assets",
-                        {"host": host, "group": SEED_GROUP, "note": "布局门禁临时数据"})
+        code, _ = _http(
+            "POST", "/api/assets", {"host": host, "group": SEED_GROUP, "note": "布局门禁临时数据"}
+        )
         if code in (200, 201):
             created.append(host)
     print(f"门禁自备数据：新建 {len(created)} 台（原有 {len(before)} 台）")
@@ -248,6 +264,7 @@ def _cleanup_assets(created: list[str]) -> None:
     if created:
         print(f"已清理门禁临时资产 {len(created)} 台")
 
+
 def main() -> int:
     created = _seed_assets()
     proc = launch()
@@ -258,9 +275,12 @@ def main() -> int:
         c.call("Runtime.enable")
         c.call("Page.navigate", url=BASE)
         time.sleep(3)
-        c.ev(f"""fetch('{BASE}/api/login',{{method:'POST',
+        c.ev(
+            f"""fetch('{BASE}/api/login',{{method:'POST',
              headers:{{'Content-Type':'application/json'}},
-             body:JSON.stringify({credentials_json()})}}).then(r=>r.status)""", True)
+             body:JSON.stringify({credentials_json()})}}).then(r=>r.status)""",
+            True,
+        )
         c.call("Page.navigate", url=BASE)
         time.sleep(3)
 
@@ -322,8 +342,10 @@ def main() -> int:
             fails.append("排程弹窗：点击后没有生成 .modal 节点")
         else:
             if not dlg["visible"]:
-                fails.append(f"排程弹窗不可见（display={dlg['display']}, "
-                             f"{dlg['width']}x{dlg['height']}）—— 遮罩出现但内容没显示")
+                fails.append(
+                    f"排程弹窗不可见（display={dlg['display']}, "
+                    f"{dlg['width']}x{dlg['height']}）—— 遮罩出现但内容没显示"
+                )
             if dlg["width"] < 600:
                 fails.append(f"排程弹窗宽度只有 {dlg['width']}px，wide 样式未生效")
             if dlg["inputs"] < 5:
@@ -332,8 +354,9 @@ def main() -> int:
         time.sleep(0.5)
 
         # ---- 窄屏：1200px 下不应出现横向溢出 ----
-        c.call("Emulation.setDeviceMetricsOverride", width=1200, height=900,
-               deviceScaleFactor=1, mobile=False)
+        c.call(
+            "Emulation.setDeviceMetricsOverride", width=1200, height=900, deviceScaleFactor=1, mobile=False
+        )
         time.sleep(2)
         nar = json.loads(c.ev(NARROW_PROBE))
         print("资产页(1200px):", json.dumps(nar, ensure_ascii=False))

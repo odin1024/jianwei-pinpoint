@@ -1,4 +1,5 @@
 """多版本聚合测试：资产必须报"最差"的 PHP，并保留全部实例。"""
+
 from __future__ import annotations
 
 from p2s.core.discovery import pick_worst_php

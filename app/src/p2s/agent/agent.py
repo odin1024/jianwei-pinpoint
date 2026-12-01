@@ -10,6 +10,7 @@
 
     Windows 计划任务 / Linux systemd timer 均可调度。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,8 +42,14 @@ def collect() -> dict:
     return hostcheck.run_host_check(deep=True).to_dict()
 
 
-def post_console(console: str, payload: dict, token: str = "", timeout: float = 30.0,
-                 verify_tls: bool = True, retries: int = 3) -> None:
+def post_console(
+    console: str,
+    payload: dict,
+    token: str = "",
+    timeout: float = 30.0,
+    verify_tls: bool = True,
+    retries: int = 3,
+) -> None:
     """上报到控制台；失败按指数退避重试，避免一次网络抖动就丢掉整轮结果。"""
     url = console.rstrip("/") + "/api/agent/report"
     headers = {"X-P2S-Token": token} if token else {}
@@ -61,9 +68,8 @@ def post_console(console: str, payload: dict, token: str = "", timeout: float = 
         except Exception as exc:  # noqa: BLE001
             last = exc
             if attempt < retries:
-                wait = min(30.0, 2 ** attempt) + random.uniform(0, 1.5)
-                print(f"上报失败（第 {attempt}/{retries} 次）：{exc}；{wait:.1f}s 后重试",
-                      file=sys.stderr)
+                wait = min(30.0, 2**attempt) + random.uniform(0, 1.5)
+                print(f"上报失败（第 {attempt}/{retries} 次）：{exc}；{wait:.1f}s 后重试", file=sys.stderr)
                 time.sleep(wait)
     raise RuntimeError(f"上报失败（已重试 {retries} 次）：{last}")
 
@@ -78,8 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     _ensure_utf8()
     p = argparse.ArgumentParser(prog="p2s-agent", description="p2s 本地取证 Agent")
     p.add_argument("--console", help="控制台地址，例如 http://127.0.0.1:18080")
-    p.add_argument("--token", default=os.environ.get("P2S_AGENT_TOKEN", ""),
-                   help="上报令牌（默认取环境变量 P2S_AGENT_TOKEN）")
+    p.add_argument(
+        "--token",
+        default=os.environ.get("P2S_AGENT_TOKEN", ""),
+        help="上报令牌（默认取环境变量 P2S_AGENT_TOKEN）",
+    )
     p.add_argument("--interval", type=int, default=0, help="循环上报间隔（秒），0 表示只跑一次")
     p.add_argument("--out", help="把本地报告同时写入该目录")
     p.add_argument("--timeout", type=float, default=30.0)
@@ -87,8 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     if args.console and not args.token:
-        print("警告：未提供 --token，控制台会以 401 拒绝上报（除非控制台同样没设口令）",
-              file=sys.stderr)
+        print("警告：未提供 --token，控制台会以 401 拒绝上报（除非控制台同样没设口令）", file=sys.stderr)
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -105,14 +113,19 @@ def main(argv: list[str] | None = None) -> int:
             payload = None
 
         if payload is not None:
-            print(f"[{datetime.now().isoformat(timespec='seconds')}] "
-                  f"{payload.get('hostname')} 风险={payload.get('risk')} "
-                  f"痕迹={len(payload.get('artifacts', []))}")
+            print(
+                f"[{datetime.now().isoformat(timespec='seconds')}] "
+                f"{payload.get('hostname')} 风险={payload.get('risk')} "
+                f"痕迹={len(payload.get('artifacts', []))}"
+            )
 
             if args.out:
                 try:
-                    res = ScanResult(scan_id=f"agent-{int(time.time())}", kind="agent",
-                                     started_at=datetime.now().isoformat(timespec="seconds"))
+                    res = ScanResult(
+                        scan_id=f"agent-{int(time.time())}",
+                        kind="agent",
+                        started_at=datetime.now().isoformat(timespec="seconds"),
+                    )
                     res.target_count = 1
                     res.host_reports = [payload]
                     to_json(res, os.path.join(args.out, "host-report.json"))
@@ -122,8 +135,9 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.console:
                 try:
-                    post_console(args.console, payload, args.token, args.timeout,
-                                 verify_tls=not args.insecure)
+                    post_console(
+                        args.console, payload, args.token, args.timeout, verify_tls=not args.insecure
+                    )
                 except Exception as exc:  # noqa: BLE001
                     print(f"上报失败: {exc}", file=sys.stderr)
 

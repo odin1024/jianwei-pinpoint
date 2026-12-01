@@ -7,6 +7,7 @@
 结果：表格行高 107px、操作按钮竖排、顶栏按钮掉到视口上方。
 花括号总数仍然"配平"（362/362），所以只查数量根本发现不了——必须查结构。
 """
+
 from __future__ import annotations
 
 import pathlib
@@ -25,8 +26,7 @@ def _lines() -> list[str]:
 
 def test_css_braces_balanced() -> None:
     s = CSS.read_text(encoding="utf-8")
-    assert s.count("{") == s.count("}"), (
-        f"CSS 花括号不配平：{s.count('{')} 开 / {s.count('}')} 闭")
+    assert s.count("{") == s.count("}"), f"CSS 花括号不配平：{s.count('{')} 开 / {s.count('}')} 闭"
 
 
 def test_css_depth_never_negative() -> None:
@@ -60,8 +60,7 @@ def test_cross_line_rules_close_before_next_selector() -> None:
         elif open_at and i > open_at and depth >= 1 and line and not line[0].isspace():
             nxt = stripped
             if nxt and "{" in nxt and not nxt.startswith(("/*", "*", "@", "}", ")")):
-                raise AssertionError(
-                    f"第 {open_at} 行的规则没闭合，第 {i} 行又开始了新规则：{nxt[:60]}")
+                raise AssertionError(f"第 {open_at} 行的规则没闭合，第 {i} 行又开始了新规则：{nxt[:60]}")
 
 
 def test_key_selectors_are_top_level() -> None:

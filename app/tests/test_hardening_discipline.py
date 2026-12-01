@@ -1,4 +1,5 @@
 """加固执行纪律测试（借鉴安天工具的两阶段/拒绝清单思想）。"""
+
 from __future__ import annotations
 
 import json
@@ -12,10 +13,12 @@ import pytest
 from p2s.core import hardening as H
 
 TARGET = "/etc/php/8.3/fpm/php.ini"
-HR = {"settings": [
-    {"name": "session.upload_progress.enabled", "actual": "On"},
-    {"name": "session.use_strict_mode", "actual": "0"},
-]}
+HR = {
+    "settings": [
+        {"name": "session.upload_progress.enabled", "actual": "On"},
+        {"name": "session.use_strict_mode", "actual": "0"},
+    ]
+}
 
 
 @pytest.fixture(scope="module")
@@ -27,13 +30,17 @@ def pack() -> dict:
 
 # ---------- 拒绝清单 ----------
 
-@pytest.mark.parametrize("code,needle", [
-    ("15", "符号链接"),
-    ("16", "硬链接"),
-    ("17", "可写"),
-    ("18", "出现"),
-    ("19", "续行"),
-])
+
+@pytest.mark.parametrize(
+    "code,needle",
+    [
+        ("15", "符号链接"),
+        ("16", "硬链接"),
+        ("17", "可写"),
+        ("18", "出现"),
+        ("19", "续行"),
+    ],
+)
 def test_reject_list_present(pack: dict, code: str, needle: str) -> None:
     """五种可疑目标必须被拒绝，且退出码固定。"""
     sh = pack["harden.sh"]
@@ -61,6 +68,7 @@ def test_config_management_refused(pack: dict) -> None:
 
 # ---------- 回滚冲突检查 ----------
 
+
 def test_rollback_has_conflict_check(pack: dict) -> None:
     rb = pack["rollback.sh"]
     assert "exit 31" in rb, "回滚缺少冲突中止退出码"
@@ -82,6 +90,7 @@ def test_force_uses_argc_not_set_u(pack: dict) -> None:
 
 # ---------- 运行时验证标注 ----------
 
+
 def test_manifest_marks_runtime_unverified(pack: dict) -> None:
     m = json.loads(pack["manifest.json"])
     assert m["runtime_verified"] is False, "必须显式声明未经运行时验证"
@@ -100,17 +109,16 @@ def test_readme_documents_limits(pack: dict) -> None:
 
 # ---------- 脚本语法（有 sh 才跑） ----------
 
+
 @pytest.mark.parametrize("name", ["harden.sh", "rollback.sh"])
 def test_scripts_parse(pack: dict, name: str) -> None:
     sh = shutil.which("sh") or shutil.which("bash")
     if not sh:
         pytest.skip("本机没有 sh/bash")
-    with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False,
-                                     encoding="utf-8", newline="\n") as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False, encoding="utf-8", newline="\n") as f:
         f.write(pack[name])
         path = f.name
-    r = subprocess.run([sh, "-n", path], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+    r = subprocess.run([sh, "-n", path], capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert r.returncode == 0, f"{name} 语法错误：{r.stderr.strip()[:300]}"
 
 

@@ -12,6 +12,7 @@
 
 纯标准库实现，不引入依赖；只读前 4MB，避免大文件拖慢采集。
 """
+
 from __future__ import annotations
 
 import json
@@ -48,7 +49,7 @@ def pe_build_time(data: bytes) -> datetime | None:
         return None
     try:
         off = struct.unpack_from("<I", data, 0x3C)[0]
-        if data[off:off + 4] != b"PE\0\0":
+        if data[off : off + 4] != b"PE\0\0":
             return None
         ts = struct.unpack_from("<I", data, off + 8)[0]
         if ts <= 0:
@@ -78,18 +79,20 @@ def elf_build_id(data: bytes) -> str | None:
             name_off = struct.unpack_from(endian + "I", data, base)[0]
             sh_type = struct.unpack_from(endian + "I", data, base + 4)[0]
             sh_offset = struct.unpack_from(
-                endian + ("Q" if is64 else "I"), data, base + (0x18 if is64 else 0x10))[0]
+                endian + ("Q" if is64 else "I"), data, base + (0x18 if is64 else 0x10)
+            )[0]
             sh_size = struct.unpack_from(
-                endian + ("Q" if is64 else "I"), data, base + (0x20 if is64 else 0x14))[0]
-            if sh_type != 7 or name_off == 0:      # SHT_NOTE
+                endian + ("Q" if is64 else "I"), data, base + (0x20 if is64 else 0x14)
+            )[0]
+            if sh_type != 7 or name_off == 0:  # SHT_NOTE
                 continue
-            blob = data[sh_offset:sh_offset + max(0, min(sh_size, 4096))]
+            blob = data[sh_offset : sh_offset + max(0, min(sh_size, 4096))]
             pos = 0
             while pos + 12 <= len(blob):
                 namesz, descsz, ntype = struct.unpack_from(endian + "III", blob, pos)
-                name = blob[pos + 12:pos + 12 + namesz].rstrip(b"\0")
+                name = blob[pos + 12 : pos + 12 + namesz].rstrip(b"\0")
                 desc_off = pos + 12 + ((namesz + 3) & ~3)
-                desc = blob[desc_off:desc_off + descsz]
+                desc = blob[desc_off : desc_off + descsz]
                 if name == b"GNU" and ntype == 3 and desc:
                     return desc.hex()
                 pos = desc_off + ((descsz + 3) & ~3)
@@ -108,7 +111,7 @@ def elf_comment(data: bytes) -> str | None:
         idx = data.find(b"clang version ")
     if idx < 0:
         return None
-    chunk = data[idx:idx + 120].split(b"\0")[0]
+    chunk = data[idx : idx + 120].split(b"\0")[0]
     try:
         return chunk.decode("utf-8", "replace")[:100]
     except Exception:
@@ -119,8 +122,14 @@ def probe_binary(path: str | Path) -> dict:
     """返回一个二进制的取证信息（全部可缺失，缺就是 None）。"""
     p = Path(path)
     data = _read_head(p)
-    out: dict = {"path": str(p), "kind": None, "build_time": None,
-                 "build_id": None, "toolchain": None, "size": None}
+    out: dict = {
+        "path": str(p),
+        "kind": None,
+        "build_time": None,
+        "build_id": None,
+        "toolchain": None,
+        "size": None,
+    }
     if not data:
         return out
     try:
@@ -182,13 +191,15 @@ def match_markers(data: bytes, markers: list[dict]) -> list[dict]:
         except ValueError:
             continue
         if needle and needle in data:
-            hits.append({"id": m.get("id"), "meaning": m.get("meaning", "unknown"),
-                         "note": m.get("note", "")})
+            hits.append(
+                {"id": m.get("id"), "meaning": m.get("meaning", "unknown"), "note": m.get("note", "")}
+            )
     return hits
 
 
-def verdict(version: str | None, build_time: str | None,
-            changelog_hit: bool, marker_hits: list[dict]) -> tuple[str, str]:
+def verdict(
+    version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+) -> tuple[str, str]:
     """把二进制证据与版本/changelog 合成结论（供 hostcheck 使用）。
 
     优先级：changelog（发行版回移）> 补丁标记 > 构建时间 > 版本号。
@@ -223,7 +234,7 @@ def _note_from_program_headers(data: bytes) -> str | None:
         for i in range(min(e_phnum, 128)):
             base = e_phoff + i * e_phentsize
             p_type = struct.unpack_from(endian + "I", data, base)[0]
-            if p_type != 4:                      # PT_NOTE
+            if p_type != 4:  # PT_NOTE
                 continue
             if is64:
                 off = struct.unpack_from(endian + "Q", data, base + 8)[0]
@@ -231,7 +242,7 @@ def _note_from_program_headers(data: bytes) -> str | None:
             else:
                 off = struct.unpack_from(endian + "I", data, base + 4)[0]
                 size = struct.unpack_from(endian + "I", data, base + 16)[0]
-            got = _parse_notes(data[off:off + min(size, 8192)], endian)
+            got = _parse_notes(data[off : off + min(size, 8192)], endian)
             if got:
                 return got
     except (struct.error, IndexError):
@@ -243,9 +254,9 @@ def _parse_notes(blob: bytes, endian: str) -> str | None:
     pos = 0
     while pos + 12 <= len(blob):
         namesz, descsz, ntype = struct.unpack_from(endian + "III", blob, pos)
-        name = blob[pos + 12:pos + 12 + namesz].rstrip(b"\0")
+        name = blob[pos + 12 : pos + 12 + namesz].rstrip(b"\0")
         desc_off = pos + 12 + ((namesz + 3) & ~3)
-        desc = blob[desc_off:desc_off + descsz]
+        desc = blob[desc_off : desc_off + descsz]
         if name == b"GNU" and ntype == 3 and desc:
             return desc.hex()
         pos = desc_off + ((descsz + 3) & ~3)
@@ -266,7 +277,7 @@ def _note_by_raw_scan(data: bytes) -> str | None:
             except struct.error:
                 return None
             if namesz == 4 and ntype == 3 and 1 <= descsz <= 64:
-                desc = data[idx + 4:idx + 4 + descsz]
+                desc = data[idx + 4 : idx + 4 + descsz]
                 if len(desc) == descsz:
                     return desc.hex()
         idx += 4

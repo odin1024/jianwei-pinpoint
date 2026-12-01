@@ -51,36 +51,12 @@ jobs:
         # 只覆盖 app/ 子树，根级 tools/ 完全没被 lint 到。
         run: python -m ruff check src tests scripts ../tools
 
-      - name: 格式门禁（新增文件必须符合 ruff format）
-        # 只检查**新增/改动**的文件：仓库里有 124 个历史文件从未跑过
-        # ruff format，一次性全量格式化会把 diff 撑到无法评审。
-        # 用 git diff 找出相对主分支变动的文件，逐个检查 —— 格式债只减不增。
-        env:
-          BASE_REF: origin/main
-        run: |
-          python - <<'PY'
-          import os, subprocess, sys
-          base = os.environ.get("BASE_REF", "")
-          if not base:
-              print("BASE_REF 未设置，跳过格式门禁")
-              sys.exit(0)
-          changed = subprocess.run(
-              ["git", "diff", "--name-only", "--diff-filter=ACMR", base, "--", "app/", "tools/"],
-              capture_output=True, text=True, check=False).stdout.split()
-          targets = []
-          for rel in changed:
-              p = rel.replace("\\", "/")
-              if p.startswith("app/"):
-                  p = p[4:]
-              if p.endswith(".py") and not p.startswith("tests/"):
-                  targets.append(p)
-          if not targets:
-              print("没有需要检查的 Python 文件")
-              sys.exit(0)
-          print("检查:", ", ".join(targets))
-          rc = subprocess.call([sys.executable, "-m", "ruff", "format", "--check", *targets])
-          sys.exit(rc)
-          PY
+      - name: 格式门禁（ruff format）
+        # 全量检查：格式债已一次性清偿（133 个文件全部 ruff format 过），
+        # 门禁因此可以覆盖全仓 —— 新增文件不合规会直接挡住。
+        # （此前是"只查改动文件"的增量模式，因为仓库里有 124 个历史文件
+        #   从未格式化过；现在不需要临时豁免了。）
+        run: python -m ruff format --check src tests scripts ../tools
 
       # 先单独跑收集：只有这一步能区分"import/收集阶段挂起"与"某个用例挂起"。
       # 上一轮 ubuntu 静默挂 20+ 分钟，--timeout 没触发 → 说明卡在收集阶段。

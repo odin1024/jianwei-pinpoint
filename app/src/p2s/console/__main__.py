@@ -1,4 +1,5 @@
 """让 `python -m p2s.console` 能直接起控制台（`make console` 依赖它）。"""
+
 from __future__ import annotations
 
 import sys

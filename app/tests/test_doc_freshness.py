@@ -15,6 +15,7 @@ README 里写着"537 passed（43 个用例文件）"这类数字。代码一改�
 运行 `pytest` 时若 README 写死 passed 数，无法静态核对 ——
 所以规定：**README 只写"用例文件数"与"版本号"，不写 passed 数**（会随环境变）。
 """
+
 from __future__ import annotations
 
 import re
@@ -40,8 +41,7 @@ def test_test_file_count_matches_readme() -> None:
         pytest.skip("README 未声明用例文件数")
     claimed = int(m.group(1))
     actual = len(list((ROOT / "tests").glob("test_*.py")))
-    assert claimed == actual, (
-        f"README 写 {claimed} 个用例文件，实际 {actual} 个 —— 改了测试请同步 README")
+    assert claimed == actual, f"README 写 {claimed} 个用例文件，实际 {actual} 个 —— 改了测试请同步 README"
 
 
 def test_version_consistent() -> None:
@@ -52,8 +52,7 @@ def test_version_consistent() -> None:
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
     assert m, "pyproject.toml 缺少 version"
-    assert m.group(1) == declared, (
-        f"pyproject {m.group(1)} != __init__ {declared}")
+    assert m.group(1) == declared, f"pyproject {m.group(1)} != __init__ {declared}"
 
 
 def test_rule_count_matches_readme() -> None:
@@ -70,8 +69,7 @@ def test_rule_count_matches_readme() -> None:
     from p2s.core import rulebook
 
     actual = len(rulebook.ALL)
-    assert claimed == actual, (
-        f"README 写 {claimed} 条规则，实际 {actual} 条")
+    assert claimed == actual, f"README 写 {claimed} 条规则，实际 {actual} 条"
 
 
 def test_version_badge_matches_package() -> None:
@@ -88,7 +86,8 @@ def test_version_badge_matches_package() -> None:
     import p2s
 
     assert m.group(1) == p2s.__version__, (
-        f"README 版本徽章写 {m.group(1)}，实际包版本 {p2s.__version__} —— 发版时请同步徽章")
+        f"README 版本徽章写 {m.group(1)}，实际包版本 {p2s.__version__} —— 发版时请同步徽章"
+    )
 
 
 def test_readme_does_not_hardcode_passed_count() -> None:
@@ -103,4 +102,5 @@ def test_readme_does_not_hardcode_passed_count() -> None:
         return  # 没写就不违规
     # 写了就必须注明验证日期，读者才能判断新鲜度
     assert "（2026-" in text or "（20" in text, (
-        "README 声明了 passed 数，但未注明验证日期 —— 数字会过期，必须带日期")
+        "README 声明了 passed 数，但未注明验证日期 —— 数字会过期，必须带日期"
+    )

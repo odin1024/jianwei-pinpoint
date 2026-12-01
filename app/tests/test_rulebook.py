@@ -1,4 +1,5 @@
 """规则库完整性测试：数量、字段、分类、可执行边界。"""
+
 from __future__ import annotations
 
 import pytest
@@ -6,8 +7,19 @@ import pytest
 from p2s.core import hardening as H
 from p2s.core import rulebook as R
 
-REQUIRED = ("id", "category", "target", "key", "recommended", "risk", "auto",
-            "why", "effects", "verify", "restore")
+REQUIRED = (
+    "id",
+    "category",
+    "target",
+    "key",
+    "recommended",
+    "risk",
+    "auto",
+    "why",
+    "effects",
+    "verify",
+    "restore",
+)
 
 
 def test_rule_count_meets_target() -> None:
@@ -79,8 +91,12 @@ def test_recommended_comes_from_rulebook() -> None:
 
 def test_priority_four_in_front() -> None:
     front = [k for k, _, _, _ in H.RECOMMENDED[:4]]
-    assert front == ["session.upload_progress.enabled", "session.use_only_cookies",
-                     "session.use_strict_mode", "display_errors"]
+    assert front == [
+        "session.upload_progress.enabled",
+        "session.use_only_cookies",
+        "session.use_strict_mode",
+        "display_errors",
+    ]
 
 
 @pytest.mark.parametrize("cat", list(R.CATEGORIES))

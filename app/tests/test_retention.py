@@ -1,4 +1,5 @@
 """数据保留策略测试。"""
+
 from __future__ import annotations
 
 import json
@@ -10,8 +11,7 @@ from p2s.core import retention as R
 
 def _write_scan(d: os.PathLike, scan_id: str, label: str, age_days: float = 0) -> None:
     p = d / f"{scan_id}.json"
-    p.write_text(json.dumps({"scan_id": scan_id, "kind": "logs",
-                             "target_label": label}), encoding="utf-8")
+    p.write_text(json.dumps({"scan_id": scan_id, "kind": "logs", "target_label": label}), encoding="utf-8")
     if age_days:
         ts = time.time() - age_days * 86400
         os.utime(p, (ts, ts))

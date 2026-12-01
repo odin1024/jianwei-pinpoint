@@ -7,6 +7,7 @@
 1. **重复清理**：同一输入（同一份日志/同一网段）保留最近 N 份，早于 M 天的才删；
 2. **总量上限**：超过 max_total 就从最旧的开始删，避免无限增长。
 """
+
 from __future__ import annotations
 
 import json
@@ -28,8 +29,9 @@ def _dedupe_key(d: dict) -> str:
     return f"{kind}|{'_'.join(str(d.get('scan_id') or '').split('-')[:-1])}"
 
 
-def prune_scans(scans_dir: Path, keep: int = 3, min_age_days: int = 7,
-                max_total: int = 0, apply: bool = True) -> dict:
+def prune_scans(
+    scans_dir: Path, keep: int = 3, min_age_days: int = 7, max_total: int = 0, apply: bool = True
+) -> dict:
     if not scans_dir.exists():
         return {"removed": 0, "kept_groups": 0, "capped": 0}
 
@@ -54,17 +56,21 @@ def prune_scans(scans_dir: Path, keep: int = 3, min_age_days: int = 7,
 
     capped = 0
     if max_total > 0:
-        left = sorted(scans_dir.glob("*.json"),
-                      key=lambda f: f.stat().st_mtime, reverse=True)
+        left = sorted(scans_dir.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
         for f in left[max_total:]:
             capped += 1
             if apply:
                 for ext in (".json", ".md", ".html"):
                     (f.parent / (f.stem + ext)).unlink(missing_ok=True)
 
-    return {"removed": removed, "kept_groups": len(groups),
-            "capped": capped, "keep": keep,
-            "min_age_days": min_age_days, "max_total": max_total}
+    return {
+        "removed": removed,
+        "kept_groups": len(groups),
+        "capped": capped,
+        "keep": keep,
+        "min_age_days": min_age_days,
+        "max_total": max_total,
+    }
 
 
 def prune_uploads(upload_dir: Path, max_age_days: int = 7, apply: bool = True) -> dict:

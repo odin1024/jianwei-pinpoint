@@ -5,6 +5,7 @@
   - NCSC-NL/php2shell 运营情报仓库
   - CISA KEV 目录
 """
+
 from __future__ import annotations
 
 import re
@@ -51,14 +52,10 @@ IOC_URLS: tuple[str, ...] = (
 
 #: 恶意样本 SHA-256
 IOC_HASHES: dict[str, str] = {
-    "0c5486f06620e26e316f4b33f318b0d646d5e1133789331aa2fed012360d1486":
-        "nfs — Mirai 衍生 DDoS 机器人，加密 C2 + Ethereum ENS 备份",
-    "7d9965deae0d3d9834a1299e98ce901329ae071f8744f97746137ea033f100a9":
-        "x86_64(2) — Mirai 变种 2.0.4_socks5",
-    "a5289abece66fbaf33a6186f315fb6901658e8551c68933e56e65838b95fc3af":
-        "cb — Nim 植入体 crong3-agent，伪装 sysmon，ENS + Solana 取 C2",
-    "f0aa83bbbd2c75e2f71ec16029ee5fcfad59f3a8efa30a500b815f0f6c18d987":
-        "f0aa — 未定性样本，DoT DNS 查询",
+    "0c5486f06620e26e316f4b33f318b0d646d5e1133789331aa2fed012360d1486": "nfs — Mirai 衍生 DDoS 机器人，加密 C2 + Ethereum ENS 备份",
+    "7d9965deae0d3d9834a1299e98ce901329ae071f8744f97746137ea033f100a9": "x86_64(2) — Mirai 变种 2.0.4_socks5",
+    "a5289abece66fbaf33a6186f315fb6901658e8551c68933e56e65838b95fc3af": "cb — Nim 植入体 crong3-agent，伪装 sysmon，ENS + Solana 取 C2",
+    "f0aa83bbbd2c75e2f71ec16029ee5fcfad59f3a8efa30a500b815f0f6c18d987": "f0aa — 未定性样本，DoT DNS 查询",
 }
 
 #: 扫描器 User-Agent 特征
@@ -82,7 +79,7 @@ WEBSHELL_PATTERNS: tuple[tuple[str, str], ...] = (
 
 #: 需要重点关注的进程伪装名（已知攻击样本）
 SUSPICIOUS_PROCESS_NAMES: tuple[str, ...] = (
-    "sysmon",       # Nim 植入体 crong3-agent 伪装
+    "sysmon",  # Nim 植入体 crong3-agent 伪装
     "crong3-agent",
 )
 
@@ -171,7 +168,7 @@ def scan_webshell(content: str) -> list[tuple[str, str]]:
         m = re.search(pattern, content, re.IGNORECASE)
         if m:
             start = max(0, m.start() - 30)
-            hits.append((label, content[start:m.end() + 30].replace("\n", " ")[:160]))
+            hits.append((label, content[start : m.end() + 30].replace("\n", " ")[:160]))
     return hits
 
 

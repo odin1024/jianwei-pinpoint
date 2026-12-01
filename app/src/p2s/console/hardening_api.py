@@ -7,6 +7,7 @@
   · 若启用受控执行，平台只签发**一次性令牌 + 白名单动作**，由 Agent 主动拉取执行；
   · 执行完必须回执，平台校验 sha256 后才改状态。
 """
+
 from __future__ import annotations
 
 import hmac
@@ -103,7 +104,6 @@ def _ini_sha(asset: dict) -> str:
     return str(hr.get("ini_sha256") or "")
 
 
-
 def _issue_ticket(host: str, target: str, plan_hash: str) -> dict:
     """签发一次性票据：写入台账，回执时消费。"""
     rec = _load_record(host)
@@ -169,14 +169,17 @@ def api_hardening_pack(host: str) -> Response:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, content in files.items():
             info = zipfile.ZipInfo(name)
-            info.external_attr = (0o755 << 16 if name.endswith((".sh", ".ps1"))
-                                  else 0o644 << 16)
+            info.external_attr = 0o755 << 16 if name.endswith((".sh", ".ps1")) else 0o644 << 16
             z.writestr(info, content)
-    _save_record(host, {**_load_record(host), "issued_at": H._now(), "platform": plat,
-                        "target": target, "actions": actions})
-    return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition":
-                             f'attachment; filename="p2s-harden-{host}-{plat}.zip"'})
+    _save_record(
+        host,
+        {**_load_record(host), "issued_at": H._now(), "platform": plat, "target": target, "actions": actions},
+    )
+    return Response(
+        buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="p2s-harden-{host}-{plat}.zip"'},
+    )
 
 
 @router.post("/api/hardening/receipt")
@@ -200,13 +203,13 @@ def api_hardening_receipt(payload: dict) -> dict:
         if got != str(tk.get("id")):
             raise HTTPException(status_code=400, detail="票据编号与签发记录不一致")
         if tk.get("used_at"):
-            raise HTTPException(status_code=409,
-                                detail=f"该票据已于 {tk['used_at']} 使用过，不能重复提交")
+            raise HTTPException(status_code=409, detail=f"该票据已于 {tk['used_at']} 使用过，不能重复提交")
         try:
             exp = datetime.fromisoformat(str(tk.get("expires_at")))
             if datetime.now() > exp:
-                raise HTTPException(status_code=400,
-                                    detail=f"票据已于 {tk['expires_at']} 过期，请重新下载加固包")
+                raise HTTPException(
+                    status_code=400, detail=f"票据已于 {tk['expires_at']} 过期，请重新下载加固包"
+                )
         except ValueError:
             pass
         if rec.get("plan_hash") and str(rec["plan_hash"]) != str(tk.get("plan_hash")):
@@ -225,8 +228,7 @@ def api_hardening_receipt(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail=f"动作取值与签发不一致：{mismatch}")
 
     # 2) 改前 sha 必须与签发时一致
-    if rec.get("before_sha") and issued.get("before_sha256") and \
-            rec["before_sha"] != issued["before_sha256"]:
+    if rec.get("before_sha") and issued.get("before_sha256") and rec["before_sha"] != issued["before_sha256"]:
         raise HTTPException(status_code=400, detail="回执的 before_sha 与签发时不一致")
 
     now = H._now()
@@ -243,9 +245,16 @@ def api_hardening_receipt(payload: dict) -> dict:
             break
     if tk:
         tk = {**tk, "used_at": now}
-    _save_record(host, {**issued, "ticket": tk, "verified_at": now,
-                        "baseline": {k: v for k, v in applied.items()},
-                        "after_sha256": str(rec.get("after_sha") or "")})
+    _save_record(
+        host,
+        {
+            **issued,
+            "ticket": tk,
+            "verified_at": now,
+            "baseline": {k: v for k, v in applied.items()},
+            "after_sha256": str(rec.get("after_sha") or ""),
+        },
+    )
     return {"ok": True, "host": host, "verified_at": now, "applied": len(applied)}
 
 
@@ -270,20 +279,32 @@ def api_hardening_request(payload: dict) -> dict:
         raise HTTPException(status_code=400, detail="没有可执行的加固动作")
 
     action_hash = H.sha256_text(json.dumps(actions, sort_keys=True, ensure_ascii=False))
-    exp = (datetime.now(UTC) + timedelta(minutes=TOKEN_TTL_MINUTES)) \
-        .strftime("%Y-%m-%dT%H:%M:%SZ")
+    exp = (datetime.now(UTC) + timedelta(minutes=TOKEN_TTL_MINUTES)).strftime("%Y-%m-%dT%H:%M:%SZ")
     token = _sign(host, action_hash, exp)
 
     rec = _load_record(host)
-    rec.update({
-        "target": target, "actions": actions, "before_sha256": _ini_sha(a),
-        "token": token, "exp": exp, "issued_at": H._now(),
-        "requested_by": ADMIN_USER, "state": "issued",
-    })
+    rec.update(
+        {
+            "target": target,
+            "actions": actions,
+            "before_sha256": _ini_sha(a),
+            "token": token,
+            "exp": exp,
+            "issued_at": H._now(),
+            "requested_by": ADMIN_USER,
+            "state": "issued",
+        }
+    )
     _save_record(host, rec)
-    return {"ok": True, "host": host, "exp": exp, "token": token,
-            "action_hash": action_hash, "actions": len(actions),
-            "note": "令牌一次有效，绑定主机与动作；执行脚本会让 Agent 校验"}
+    return {
+        "ok": True,
+        "host": host,
+        "exp": exp,
+        "token": token,
+        "action_hash": action_hash,
+        "actions": len(actions),
+        "note": "令牌一次有效，绑定主机与动作；执行脚本会让 Agent 校验",
+    }
 
 
 @router.get("/api/hardening/pending/{host}")
@@ -298,8 +319,14 @@ def api_hardening_pending(host: str) -> dict:
         return {"pending": None}
     if datetime.now(UTC) > exp:
         return {"pending": None, "expired": True}
-    return {"pending": {"token": rec["token"], "exp": rec["exp"],
-                        "target": rec.get("target"), "actions": rec.get("actions") or []}}
+    return {
+        "pending": {
+            "token": rec["token"],
+            "exp": rec["exp"],
+            "target": rec.get("target"),
+            "actions": rec.get("actions") or [],
+        }
+    }
 
 
 @router.post("/api/hardening/revoke/{host}")
@@ -311,6 +338,7 @@ def api_hardening_revoke(host: str) -> dict:
     rec["state"] = "revoked"
     _save_record(host, rec)
     return {"ok": True, "host": host}
+
 
 def _actions_for(asset: dict, target: str) -> list[dict]:
     """按**目标 ini 文件里的实际值**生成动作。
@@ -349,34 +377,42 @@ def api_k8s_manifests(namespace: str) -> Response:
     import re as _re
 
     if not _re.fullmatch(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?", namespace):
-        raise HTTPException(status_code=400,
-                            detail="命名空间须符合 DNS-1123：小写字母/数字/连字符，≤63 字符")
+        raise HTTPException(status_code=400, detail="命名空间须符合 DNS-1123：小写字母/数字/连字符，≤63 字符")
     arts = k8s_harden.build_all(namespace)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for a in arts:
             z.writestr(a.name, a.content)
         z.writestr("README.txt", _k8s_readme(namespace, arts))
-    return Response(buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition":
-                             f'attachment; filename="p2s-k8s-{namespace}.zip"'})
+    return Response(
+        buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="p2s-k8s-{namespace}.zip"'},
+    )
 
 
 def _k8s_readme(ns: str, arts) -> str:
-    lines = [f"K8s 加固清单 · 命名空间 {ns}", "=" * 40, "",
-             "平台不会连接你的集群，也不执行任何 kubectl 命令。", ""]
+    lines = [
+        f"K8s 加固清单 · 命名空间 {ns}",
+        "=" * 40,
+        "",
+        "平台不会连接你的集群，也不执行任何 kubectl 命令。",
+        "",
+    ]
     for a in arts:
         lines.append(f"- {a.name}：{a.note}")
-    lines += ["",
-              "执行顺序建议：",
-              "  1) kubectl apply -f namespace.yaml",
-              "  2) kubectl apply -f networkpolicy.yaml",
-              "  3) kubectl -n " + ns + " patch deployment <名称> --patch-file workload-patch.yaml",
-              "",
-              "注意：",
-              "  · restricted 档位会拒绝不合规的工作负载，请先在测试命名空间验证；",
-              "  · 默认拒绝的网络策略需要按业务补白名单，否则依赖会连不通；",
-              "  · readOnlyRootFilesystem 需要应用支持（写缓存请挂 emptyDir）。"]
+    lines += [
+        "",
+        "执行顺序建议：",
+        "  1) kubectl apply -f namespace.yaml",
+        "  2) kubectl apply -f networkpolicy.yaml",
+        "  3) kubectl -n " + ns + " patch deployment <名称> --patch-file workload-patch.yaml",
+        "",
+        "注意：",
+        "  · restricted 档位会拒绝不合规的工作负载，请先在测试命名空间验证；",
+        "  · 默认拒绝的网络策略需要按业务补白名单，否则依赖会连不通；",
+        "  · readOnlyRootFilesystem 需要应用支持（写缓存请挂 emptyDir）。",
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -403,21 +439,23 @@ def api_hardening_overview() -> dict:
         rec = _load_record(host)
         tk = rec.get("ticket") or {}
         hr = a.get("host_report") or {}
-        rows.append({
-            "host": host,
-            "device_label": a.get("device_label") or "",
-            "php_version": a.get("php_version") or "",
-            "sapi": a.get("sapi") or "",
-            "target": target,
-            "actions": len(actions),
-            "keys": [x.get("key") for x in actions][:8],
-            "status": a.get("hardening_status") or ("pending" if actions else "none"),
-            "verified_at": a.get("hardening_verified_at") or "",
-            "ticket": tk.get("id") or "",
-            "ticket_used": bool(tk.get("used_at")),
-            "ticket_expires": tk.get("expires_at") or "",
-            "pool_overrides": len([x for x in (hr.get("pool_overrides") or []) if x.get("key")]),
-        })
+        rows.append(
+            {
+                "host": host,
+                "device_label": a.get("device_label") or "",
+                "php_version": a.get("php_version") or "",
+                "sapi": a.get("sapi") or "",
+                "target": target,
+                "actions": len(actions),
+                "keys": [x.get("key") for x in actions][:8],
+                "status": a.get("hardening_status") or ("pending" if actions else "none"),
+                "verified_at": a.get("hardening_verified_at") or "",
+                "ticket": tk.get("id") or "",
+                "ticket_used": bool(tk.get("used_at")),
+                "ticket_expires": tk.get("expires_at") or "",
+                "pool_overrides": len([x for x in (hr.get("pool_overrides") or []) if x.get("key")]),
+            }
+        )
 
     # 排序：待加固 → 有票据未用 → 已加固 → 无需加固
     order = {"pending": 0, "verified": 2, "none": 3}

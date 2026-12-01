@@ -11,6 +11,7 @@
 前置：本地需要有"远端当前 HEAD 对应的本地提交"，
 脚本通过 checkpoint 里的映射自动找到它。
 """
+
 from __future__ import annotations
 
 import base64
@@ -33,12 +34,17 @@ def api(method: str, path: str, body: dict | None = None) -> dict:
     url = API + path
     data = json.dumps(body).encode() if body is not None else None
     for attempt in range(4):
-        req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {token()}",
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "p2s-release",
-            "Content-Type": "application/json",
-        })
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {token()}",
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "p2s-release",
+                "Content-Type": "application/json",
+            },
+        )
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return json.loads(r.read() or b"{}")
@@ -57,8 +63,7 @@ def api(method: str, path: str, body: dict | None = None) -> dict:
 def git(*args: str, binary: bool = False):
     r = subprocess.run([GIT, *args], capture_output=True)
     if r.returncode != 0:
-        raise SystemExit(f"git {' '.join(args)} 失败："
-                         f"{r.stderr.decode('utf-8', 'replace')[:200]}")
+        raise SystemExit(f"git {' '.join(args)} 失败：{r.stderr.decode('utf-8', 'replace')[:200]}")
     return r.stdout if binary else r.stdout.decode("utf-8", "replace")
 
 
@@ -113,8 +118,7 @@ def main() -> int:
             entries.append({"path": path, "mode": "100644", "type": "blob", "sha": None})
             continue
         content = git("cat-file", "blob", f"{local_head}:{path}", binary=True)
-        res = api("POST", "/git/blobs",
-                  {"content": base64.b64encode(content).decode(), "encoding": "base64"})
+        res = api("POST", "/git/blobs", {"content": base64.b64encode(content).decode(), "encoding": "base64"})
         if "sha" not in res:
             raise SystemExit(f"blob 上传失败 {path}：{str(res)[:200]}")
         mode_raw = git("ls-tree", local_head, "--", path).strip()
@@ -131,23 +135,25 @@ def main() -> int:
     # 建 commit
     fmt = "%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%B"
     parts = git("log", "-1", f"--format={fmt}", local_head).split("\x00")
-    commit = api("POST", "/git/commits", {
-        "message": parts[6].rstrip("\n") or "(no message)",
-        "tree": tree["sha"],
-        "parents": [remote_head],
-        "author": {"name": parts[0], "email": parts[1], "date": parts[2]},
-        "committer": {"name": parts[3], "email": parts[4], "date": parts[5]},
-    })
+    commit = api(
+        "POST",
+        "/git/commits",
+        {
+            "message": parts[6].rstrip("\n") or "(no message)",
+            "tree": tree["sha"],
+            "parents": [remote_head],
+            "author": {"name": parts[0], "email": parts[1], "date": parts[2]},
+            "committer": {"name": parts[3], "email": parts[4], "date": parts[5]},
+        },
+    )
     if "__error__" in commit:
         raise SystemExit(f"建 commit 失败：{commit['message'][:200]}")
     print(f"新 commit: {commit['sha'][:7]}")
 
     # 更新 ref
-    upd = api("PATCH", "/git/refs/heads/main",
-              {"sha": commit["sha"], "force": False})
+    upd = api("PATCH", "/git/refs/heads/main", {"sha": commit["sha"], "force": False})
     if "__error__" in upd:
-        upd = api("PATCH", "/git/refs/heads/main",
-                  {"sha": commit["sha"], "force": True})
+        upd = api("PATCH", "/git/refs/heads/main", {"sha": commit["sha"], "force": True})
     print(f"main → {upd.get('object', {}).get('sha', '?')[:7]}")
 
     # 记录映射，供下次增量使用

@@ -8,6 +8,7 @@
 
 退出码：0 全通过；1 有失败项。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,7 +35,9 @@ def main() -> int:
     # 1.0.5 起控制台不再有内置默认口令，脚本必须显式拿到凭据（此前这里只认
     # --password，而文档写的是环境变量，导致按文档跑会静默 401、只跑 6 项就退出）
     ap.add_argument("--password", default="")
-    ap.add_argument("--sample", default=str(Path(__file__).resolve().parent.parent / "examples" / "access.log.sample"))
+    ap.add_argument(
+        "--sample", default=str(Path(__file__).resolve().parent.parent / "examples" / "access.log.sample")
+    )
     args = ap.parse_args()
 
     if not args.password:
@@ -50,8 +53,11 @@ def main() -> int:
         r = c.get("/api/overview")
         check(r.status_code == 401, "未登录访问 API 返回 401", str(r.status_code))
         r = c.get("/")
-        check(r.status_code in (302, 307) and r.headers.get("location") == "/login",
-              "未登录访问首页跳转登录页", f"{r.status_code} -> {r.headers.get('location')}")
+        check(
+            r.status_code in (302, 307) and r.headers.get("location") == "/login",
+            "未登录访问首页跳转登录页",
+            f"{r.status_code} -> {r.headers.get('location')}",
+        )
         r = c.get("/login")
         check(r.status_code == 200 and "见微" in r.text, "登录页可访问", str(r.status_code))
 
@@ -68,8 +74,11 @@ def main() -> int:
         r = c.get("/api/overview")
         check(r.status_code == 200, "登录后可访问 API", str(r.status_code))
         overview = r.json() if r.status_code == 200 else {}
-        check(isinstance(overview.get("total_assets"), int), "总览返回资产数",
-              f"assets={overview.get('total_assets')} scans={overview.get('scan_count')}")
+        check(
+            isinstance(overview.get("total_assets"), int),
+            "总览返回资产数",
+            f"assets={overview.get('total_assets')} scans={overview.get('scan_count')}",
+        )
 
         # 5) 安全响应头
         r = c.get("/api/health")
@@ -79,15 +88,18 @@ def main() -> int:
         # 6) 规则导出
         for fmt, must in (("sigma", "title:"), ("modsecurity", "SecRule"), ("suricata", "alert http")):
             r = c.get(f"/api/rules/export/{fmt}")
-            check(r.status_code == 200 and must in r.text, f"规则导出 {fmt}",
-                  f"{r.status_code} {len(r.text)}B")
-            check("attachment" in r.headers.get("content-disposition", ""),
-                  f"规则导出 {fmt} 带下载文件名")
+            check(
+                r.status_code == 200 and must in r.text, f"规则导出 {fmt}", f"{r.status_code} {len(r.text)}B"
+            )
+            check("attachment" in r.headers.get("content-disposition", ""), f"规则导出 {fmt} 带下载文件名")
 
         # 7) CSV 导出
         r = c.get("/api/assets/export")
-        check(r.status_code == 200 and r.headers.get("content-type", "").startswith("text/csv"),
-              "资产 CSV 导出 MIME 正确", r.headers.get("content-type", ""))
+        check(
+            r.status_code == 200 and r.headers.get("content-type", "").startswith("text/csv"),
+            "资产 CSV 导出 MIME 正确",
+            r.headers.get("content-type", ""),
+        )
         check(r.content.startswith("\ufeff".encode()), "CSV 带 UTF-8 BOM（Excel 不乱码）")
 
         # 8) 日志路径白名单
@@ -107,11 +119,13 @@ def main() -> int:
             with sample.open("rb") as fh:
                 r = c.post("/api/scan/logs/upload", files={"file": (sample.name, fh, "text/plain")})
             ok = r.status_code == 200 and len(r.json().get("findings", [])) > 0
-            check(ok, "上传日志并产出命中",
-                  f"{r.status_code} 命中={len(r.json().get('findings', [])) if r.status_code == 200 else '-'}")
+            check(
+                ok,
+                "上传日志并产出命中",
+                f"{r.status_code} 命中={len(r.json().get('findings', [])) if r.status_code == 200 else '-'}",
+            )
             if r.status_code == 200:
-                check(bool(r.json().get("finished_at")), "报告结束时间非空",
-                      str(r.json().get("finished_at")))
+                check(bool(r.json().get("finished_at")), "报告结束时间非空", str(r.json().get("finished_at")))
         else:
             check(False, "示例日志存在", str(sample))
 
@@ -131,9 +145,11 @@ def main() -> int:
             check("active" in j, "任务字典含 active 字段（前端 KPI 依赖）", str(j.get("active")))
 
         # 11) 已删除的同步端点
-        for path, payload in (("/api/scan/logs", {"path": "x"}),
-                              ("/api/discover", {"hosts": ["127.0.0.1"]}),
-                              ("/api/scan/host", {})):
+        for path, payload in (
+            ("/api/scan/logs", {"path": "x"}),
+            ("/api/discover", {"hosts": ["127.0.0.1"]}),
+            ("/api/scan/host", {}),
+        ):
             r = c.post(path, json=payload)
             check(r.status_code in (404, 405), f"同步端点已下线 {path}", str(r.status_code))
 

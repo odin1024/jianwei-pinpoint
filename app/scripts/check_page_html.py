@@ -3,6 +3,7 @@
 为什么需要：改前端模板时，少一个闭合标签会让整页塌掉（实测过一次整页被压成 150px 竖条），
 而 ruff / pytest / node --check 都看不见。这个脚本补上这一层。
 """
+
 from __future__ import annotations
 
 import http.cookiejar
@@ -17,8 +18,22 @@ from _console_auth import credentials  # noqa: E402
 
 BASE = "http://127.0.0.1:18080"
 
-VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
-        "meta", "param", "source", "track", "wbr"}
+VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
 
 
 class Balance(HTMLParser):
@@ -43,7 +58,7 @@ class Balance(HTMLParser):
         # 容忍浏览器式的隐式闭合：回溯到最近的同名标签
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:
-                unclosed = self.stack[i + 1:]
+                unclosed = self.stack[i + 1 :]
                 for t, ln in unclosed:
                     self.errors.append(f"<{t}> 未闭合（起始于第 {ln} 行）")
                 del self.stack[i:]
@@ -54,10 +69,14 @@ class Balance(HTMLParser):
 def fetch(path: str = "/") -> str:
     cj = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-    op.open(urllib.request.Request(
-        BASE + "/api/login",
-        data=json.dumps(credentials()).encode(),
-        headers={"Content-Type": "application/json"}, method="POST"))
+    op.open(
+        urllib.request.Request(
+            BASE + "/api/login",
+            data=json.dumps(credentials()).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+    )
     return op.open(BASE + path, timeout=20).read().decode("utf-8", "replace")
 
 

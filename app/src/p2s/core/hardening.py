@@ -8,6 +8,7 @@
 4. **一定可回滚**：改前备份、记录 sha256、验证失败自动回滚；
 5. **留痕**：回执（receipt）回到平台校验后才算"已加固"。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -90,18 +91,20 @@ def plan_actions(host_report: dict, target: str = "") -> list[dict]:
     for key, want, level, why in RECOMMENDED:
         have = cur.get(key)
         if have is None:
-            continue                      # 该 PHP 不支持这个配置项，跳过
+            continue  # 该 PHP 不支持这个配置项，跳过
         if _bool_norm(have) == _bool_norm(want):
             continue
-        actions.append({
-            "action": "php.ini.set",
-            "target": target or str(host_report.get("ini_path") or ""),
-            "key": key,
-            "from": have,
-            "value": want,
-            "level": level,
-            "why": why,
-        })
+        actions.append(
+            {
+                "action": "php.ini.set",
+                "target": target or str(host_report.get("ini_path") or ""),
+                "key": key,
+                "from": have,
+                "value": want,
+                "level": level,
+                "why": why,
+            }
+        )
     return actions
 
 
@@ -116,8 +119,14 @@ def drift(host_report: dict, baseline: dict | None) -> list[dict]:
         if have is None:
             continue
         if _bool_norm(have) != _bool_norm(str(want)):
-            out.append({"key": key, "expected": want, "actual": have,
-                        "note": "与已加固基线不一致，可能被配置管理/升级覆盖"})
+            out.append(
+                {
+                    "key": key,
+                    "expected": want,
+                    "actual": have,
+                    "note": "与已加固基线不一致，可能被配置管理/升级覆盖",
+                }
+            )
     return out
 
 
@@ -132,17 +141,23 @@ def plan_fingerprint(host: str, target: str, actions: list[dict]) -> str:
     return sha256_text(f"{host}|{target}|{pairs}")
 
 
-def build_pack(host: str, host_report: dict, target: str, actions: list[dict],
-               ticket: str = "",
-               token: str = "", auto_reload: bool = False) -> dict[str, str]:
+def build_pack(
+    host: str,
+    host_report: dict,
+    target: str,
+    actions: list[dict],
+    ticket: str = "",
+    token: str = "",
+    auto_reload: bool = False,
+) -> dict[str, str]:
     """生成加固包：harden.sh / rollback.sh / diff.patch / manifest.json / README.txt。"""
     before_sha = str(host_report.get("ini_sha256") or "")
     php_bin = str(host_report.get("php_bin") or "php")
     ts = _now()
-    _is_cli = '1' if '/cli/' in str(target) else '0'
-    keys = ' '.join(str(a['key']) for a in actions)
+    _is_cli = "1" if "/cli/" in str(target) else "0"
+    keys = " ".join(str(a["key"]) for a in actions)
     # 票据与计划指纹：包内自校验，防止有人改了动作清单再执行
-    pairs = '|'.join(sorted(f"{a['key']}={a['value']}" for a in actions))
+    pairs = "|".join(sorted(f"{a['key']}={a['value']}" for a in actions))
     plan_hash = plan_fingerprint(host, target, actions)
 
     # 每项动作一条显式调用：避免 shell 动态变量与 f-string 混用
@@ -154,7 +169,7 @@ def build_pack(host: str, host_report: dict, target: str, actions: list[dict],
     if auto_reload:
         reload_block = (
             'say "  正在 reload PHP 服务"\n'
-            'for s in php-fpm php8.2-fpm php8.3-fpm php8.4-fpm php8.5-fpm apache2 httpd; do\n'
+            "for s in php-fpm php8.2-fpm php8.3-fpm php8.4-fpm php8.5-fpm apache2 httpd; do\n"
             '  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$s" 2>/dev/null; then\n'
             '    systemctl reload "$s" && say "  reloaded: $s"\n'
             "  fi\n"
@@ -342,17 +357,27 @@ echo "[OK] 已从 $BACKUP 回滚；记得重启 PHP 服务"
         # 存储态写入成功不等于运行时生效：与安天工具一致，显式标出
         "runtime_verified": False,
         "discipline": {
-            "reject_symlink": 15, "reject_hardlink": 16,
-            "reject_group_writable": 17, "reject_duplicate": 18,
-            "reject_continuation": 19, "rollback_conflict": 31,
+            "reject_symlink": 15,
+            "reject_hardlink": 16,
+            "reject_group_writable": 17,
+            "reject_duplicate": 18,
+            "reject_continuation": 19,
+            "rollback_conflict": 31,
         },
         "receipt_required": True,
     }
 
-    svc_hint = ("php8.3-fpm" if "/8.3/" in target else
-                "php8.2-fpm" if "/8.2/" in target else
-                "php8.4-fpm" if "/8.4/" in target else
-                "php8.5-fpm" if "/8.5/" in target else "php-fpm")
+    svc_hint = (
+        "php8.3-fpm"
+        if "/8.3/" in target
+        else "php8.2-fpm"
+        if "/8.2/" in target
+        else "php8.4-fpm"
+        if "/8.4/" in target
+        else "php8.5-fpm"
+        if "/8.5/" in target
+        else "php-fpm"
+    )
     readme = f"""加固包说明（由见微 Pinpoint 生成 · 平台不会远程执行任何命令）
 ================================================================
 

@@ -36,6 +36,7 @@ def test_job_failure_captured(tmp_path):
 
 def test_job_cancel(tmp_path):
     m = JobManager(tmp_path)
+
     def slow(j, p):
         for _ in range(100):
             if j.cancel_requested:
