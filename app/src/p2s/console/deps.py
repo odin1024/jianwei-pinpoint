@@ -26,7 +26,12 @@ from fastapi.responses import Response
 from ..core import discovery
 from ..core import report as report_mod
 from ..core.atomicfile import atomic_write
+from ..core.dotenv import load_dotenv
 from ..core.jobs import JobManager
+
+#: 先加载项目根的 .env —— 让登录口令等固定配置跨重启生效，不用每次 export。
+#: 真实环境变量优先（不覆盖），CI / Docker 仍可用环境变量覆盖本地配置。
+_ENV_APPLIED = load_dotenv()
 
 DATA_DIR = Path(os.environ.get("P2S_DATA_DIR", "./p2s-data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -79,7 +84,16 @@ if _generated_pw:
         f"[p2s] 未设置 P2S_CONSOLE_PASSWORD，本次启动登录凭据：\n"
         f"[p2s]   用户名：{ADMIN_USER}\n"
         f"[p2s]   口令  ：{CONSOLE_PASSWORD}\n"
-        f"[p2s] 生产部署请显式设置 P2S_CONSOLE_PASSWORD，否则每次重启口令都会变。",
+        f"[p2s] 生产部署请显式设置 P2S_CONSOLE_PASSWORD，否则每次重启口令都会变。\n"
+        f"[p2s] 想固定口令：在项目根建 .env 写入 "
+        f"P2S_CONSOLE_PASSWORD=你的口令（该文件不会被提交到版本库）。",
+        file=sys.stderr,
+    )
+elif _ENV_APPLIED:
+    # 从 .env 读到固定口令 —— 明确告诉用户"口令来自 .env"，免得以为还是随机生成
+    print(
+        f"[p2s] 已从 .env 读取控制台口令（用户 {ADMIN_USER}）。\n"
+        f"[p2s] 想改口令：编辑项目根的 .env 里的 P2S_CONSOLE_PASSWORD 后重启。",
         file=sys.stderr,
     )
 

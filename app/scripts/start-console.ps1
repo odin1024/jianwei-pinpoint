@@ -1,4 +1,4 @@
-﻿<#
+<#
   启动 p2s Web 控制台（后台常驻）
     .\scripts\start-console.ps1                 # 默认 127.0.0.1:18080
     .\scripts\start-console.ps1 -Port 19000
@@ -30,6 +30,29 @@ if (-not $py) {
 if (-not $py) {
   Write-Host "找不到 Python。请先执行: python -m venv .venv ; .\.venv\Scripts\pip install -e '.[all]'" -ForegroundColor Red
   exit 1
+}
+
+# ---- 读取项目根 .env（口令等固定配置）----
+# PowerShell 不认 .env，这里做一次最小解析并注入当前进程的环境变量。
+# 真实环境变量优先（不覆盖）；.env 已在此文件底部创建，且被 .gitignore 忽略。
+$envFile = Join-Path $root ".env"
+if (Test-Path $envFile) {
+  foreach ($line in (Get-Content $envFile -Encoding UTF8)) {
+    $t = $line.Trim()
+    if (-not $t -or $t.StartsWith("#")) { continue }
+    if ($t.StartsWith("export ")) { $t = $t.Substring(7).Trim() }
+    $idx = $t.IndexOf("=")
+    if ($idx -lt 1) { continue }
+    $k = $t.Substring(0, $idx).Trim()
+    $v = $t.Substring($idx + 1).Trim()
+    if (($v.StartsWith('"') -and $v.EndsWith('"')) -or ($v.StartsWith("'") -and $v.EndsWith("'"))) {
+      $v = $v.Substring(1, $v.Length - 2)
+    }
+    # 真实环境变量优先
+    if ($k -and -not (Test-Path "Env:$k")) {
+      Set-Item -Path "Env:$k" -Value $v
+    }
+  }
 }
 
 function Test-Health([int]$p) {

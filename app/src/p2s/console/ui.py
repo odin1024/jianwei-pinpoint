@@ -35,3 +35,22 @@ LOGIN_HTML = _load_template("login.html")
 DASHBOARD_HTML = DASHBOARD_HTML.replace("/*__P2S_CSS__*/", STYLESHEET)
 DASHBOARD_HTML = DASHBOARD_HTML.replace("/*__P2S_PAGES__*/", PAGES)
 LOGIN_HTML = LOGIN_HTML.replace("__P2S_VERSION__", __version__)
+
+
+def render_login(user: str = "admin", password_hint: str = "") -> str:
+    """渲染登录页 —— 把**实际生效**的账号名与口令来源提示带进去。
+
+    之前登录页写死 "admin" 与一句"请通过环境变量修改"，但用户真正遇到
+    的是"登不上去"：口令是启动时随机生成的，只在启动日志里出现过一次。
+    现在页面直接说明口令从哪来（.env / 环境变量 / 随机），用户不用去猜。
+
+    `password_hint` 只描述**来源**，绝不回显口令本身。
+    """
+    hints = {
+        "env": "口令来自环境变量 P2S_ADMIN_PASSWORD / P2S_CONSOLE_PASSWORD",
+        "dotenv": "口令来自项目根的 .env（P2S_CONSOLE_PASSWORD）",
+        "random": "本次启动随机生成，查看启动日志 [p2s] 口令 一行",
+    }
+    html = LOGIN_HTML.replace("__P2S_USER__", user or "admin")
+    html = html.replace("__P2S_PW_HINT__", hints.get(password_hint, hints["random"]))
+    return html

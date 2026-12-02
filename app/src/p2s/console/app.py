@@ -24,7 +24,7 @@ from .. import __version__ as VERSION
 from ..core.ioc import IocLibrary
 from ..core.rules import RULES
 from ..core.versions import FIXED_RELEASES
-from .ui import DASHBOARD_HTML, LOGIN_HTML
+from .ui import DASHBOARD_HTML, render_login
 
 app = FastAPI(
     title="p2s — php2shell 检测控制台",
@@ -130,7 +130,20 @@ class LoginIn(BaseModel):
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page() -> str:
-    return LOGIN_HTML
+    """登录页：带上实际生效的账号名与口令来源提示。
+
+    用户最常卡在这里 —— "口令是随机生成的，只在启动日志里出现过一次"。
+    页面直接说明口令从哪来，用户不用去猜；**不回显口令本身**。
+    """
+    from .deps import _ENV_APPLIED, _generated_pw
+
+    if _ENV_APPLIED.get("P2S_CONSOLE_PASSWORD") or _ENV_APPLIED.get("P2S_ADMIN_PASSWORD"):
+        hint = "dotenv"  # 口令来自项目根 .env
+    elif _generated_pw:
+        hint = "random"  # 启动时随机生成
+    else:
+        hint = "env"  # 环境变量
+    return render_login(ADMIN_USER, hint)
 
 
 @app.get("/api/about")
