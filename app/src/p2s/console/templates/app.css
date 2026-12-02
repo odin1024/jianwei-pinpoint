@@ -8,6 +8,13 @@
   /* 强调色只用于"选中/主操作"，图表另有低饱和色阶，避免整屏一个蓝 */
   --accent:#1f4bd8; --accent-hover:#1a40bd; --accent-soft:#eef2fd; --accent-border:#c6d3f7;
   --chart-1:#3355d1; --chart-2:#6b86de; --chart-3:#a3b3e8; --chart-4:#c9d2f0;
+  /* 暴露面构成环图的四档：红（要处置）→ 琥珀（待确认）→ 绿（已修复）→ 灰（不涉及）。
+     之前「已修复」用的是 var(--text-2) —— 那是**正文颜色**，于是环图里最大的
+     一段看起来像一段深色文字而不是数据色；而且它和旁边的正文同色，
+     图表与文本的视觉语言就串了。
+     这里给它一个**独立的绿**，和状态标签的 --ok 同色系但更沉（图表需要
+     比文字色更饱和，否则 11px 的环带在白底上看不出来）。 */
+  --exp-exposed:#b42318; --exp-unknown:#b54708; --exp-patched:#067647; --exp-none:#b7bec7;
   --danger:#b42318; --danger-soft:#fdf1f0; --danger-border:#f3c9c4;
   --warn:#b54708; --warn-soft:#fdf6ec; --warn-border:#f0d5b0;
   --ok:#067647; --ok-soft:#edf8f1; --ok-border:#b9e0c8;
@@ -15,6 +22,13 @@
   --r:2px; --r-lg:4px;
   /* 编辑部风格：圆角只留三档（0 分隔线 / 2 输入 / 4 卡片） */
   --r-0:0; --r-2:2px; --r-4:4px;
+  /* 间距标尺：4 / 6 / 8 / 12 / 16 / 24 / 32。
+     之前全站 gap 用了 10 种不同值（4,5,6,7,8,9,10,12,16,22），
+     padding 也有 8 种 —— 每个都是当时随手写的，看着"差不多"，
+     堆在一起就是**节奏不统一**：卡片之间 12px、卡片内 9px、
+     标签之间 5px、数字之间 4px…眼睛说不出哪里怪，但会觉得"挤"或"散"。
+     统一到一把标尺上后，同样的语义用同一个值，页面才有节奏。 */
+  --sp-1:4px; --sp-2:6px; --sp-3:8px; --sp-4:12px; --sp-5:16px; --sp-6:24px; --sp-7:32px;
   /* 字号标尺：8 档，相邻档差 ≥ 1px，比例约 1.15（比原来的 1.3 保守，
      因为正文已经偏大，比例太大会让标题显得笨重）。
      之前是 12 档（10/10.5/11/11.5/12/12.5/13/13.5…），其中 10→13.5px
@@ -31,8 +45,7 @@
   --fs-2xl:26px;   /* 大标题、KPI 强调值 */
   --fs-3xl:34px;   /* 页面级强调数字 */
   --sidebar:208px; --topbar:56px;
-  --sans:"Inter","Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-}
+  --sans:"Inter","Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
 [data-theme="dark"] table,
 [data-theme="dark"] td,
 [data-theme="dark"] th,
@@ -52,7 +65,9 @@
   --warn:#d99a4e; --warn-soft:#3a2c1b; --warn-border:#5f4a2a;
   --ok:#4cc38a; --ok-soft:#17352a; --ok-border:#2c5f45;
   --neutral:#8b95a3; --neutral-soft:#2b313b; --neutral-border:#3f4854;
-}
+  /* 深色下的暴露面四档：比浅色**更亮**才看得见 11px 宽的环带
+     （浅色的 #067647 在 #1a1e25 底上几乎会糊掉） */
+  --exp-exposed:#e8776c; --exp-unknown:#d99a4e; --exp-patched:#4cc38a; --exp-none:#6b7686}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{font-family:var(--sans);font-size:var(--fs-m);line-height:1.55;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
@@ -87,7 +102,7 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
   overflow:hidden;text-overflow:ellipsis}
 .brand-txt span{display:block;font-size:var(--fs-2xs);color:var(--text-3);letter-spacing:0;
   line-height:1.35;overflow:hidden}
-.nav{padding:10px 8px;flex:1;overflow-y:auto}
+.nav{padding:var(--sp-3) var(--sp-3);flex:1;overflow-y:auto}
 /* 分组标题：纯中文，uppercase 无效 —— 去掉，只保留字重与字距 */
 .nav-group{padding:14px 8px 6px;font-size:var(--fs-2xs);font-weight:600;color:var(--text-3);letter-spacing:.4px}
 .nav a{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:var(--r);
@@ -98,24 +113,24 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
   background:var(--surface-3);color:var(--text-2);min-width:19px;text-align:center}
 .nav a.on .cnt{background:var(--accent);color:#fff}
 .nav a .cnt.run{background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-border)}
-.side-foot{padding:10px;border-top:1px solid var(--border)}
+.side-foot{padding:var(--sp-3);border-top:1px solid var(--border)}
 /* 侧栏底部：版本与部署形态。
    之前这里是空的，在内容少的页面上侧栏下半截完全没信息。 */
 .side-meta{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
 .side-meta-v{font-size:var(--fs-2xs);font-weight:650;color:var(--text-2);font-variant-numeric:tabular-nums}
 .side-meta-k{font-size:var(--fs-2xs);color:var(--text-3)}
-.side-stat{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r);padding:9px 10px}
+.side-stat{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r);padding:9px var(--sp-3)}
 /* 分组标题同理：纯中文不需要 uppercase */
 .side-stat-t{font-size:var(--fs-2xs);font-weight:700;color:var(--text-3);letter-spacing:.4px}
-.side-stat-n{margin-top:6px;font-size:var(--fs-xs);color:var(--text-2);line-height:1.7}
+.side-stat-n{margin-top:var(--sp-2);font-size:var(--fs-xs);color:var(--text-2);line-height:1.7}
 .side-stat-n b{font-variant-numeric:tabular-nums;font-weight:650;color:var(--text)}
 .side-stat-n .r{color:var(--danger);font-weight:650}
 .side-stat-n .o{color:var(--warn);font-weight:650}
 .side-stat-n .g{color:var(--ok);font-weight:650}
 
 .main{flex:1;margin-left:var(--sidebar);min-width:0;display:flex;flex-direction:column}
-.topbar{height:var(--topbar);position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;
-  padding:0 20px;background:var(--surface);border-bottom:1px solid var(--border);
+.topbar{height:var(--topbar);position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:var(--sp-4);
+  padding:0 var(--sp-5);background:var(--surface);border-bottom:1px solid var(--border);
   /* flex 行里子项默认 min-width:auto，长标题/副标题会把整行撑出容器，
      表现为文档多出 2~10px 的横向滚动宽度（实测 768px 下 scrollWidth=770）。
      标题块可收缩 + 省略号，标题再长也不溢出。 */
@@ -128,13 +143,13 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
 .topbar > div:first-of-type{min-width:0;overflow:hidden}
 .topbar .sp{flex:1;min-width:0}
 /* 内容区至少撑满一屏：内容少时下方不再留一大块灰底 */
-.content{padding:20px 24px 28px;max-width:1500px;width:100%;min-height:calc(100vh - var(--topbar))}
+.content{padding:var(--sp-5) var(--sp-6) var(--sp-6);max-width:1500px;width:100%;min-height:calc(100vh - var(--topbar))}
 
 /* ---- 通用 ---- */
-.page-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:16px}
+.page-head{display:flex;align-items:flex-start;gap:var(--sp-4);margin-bottom:var(--sp-5)}
 .page-head h2{font-size:var(--fs-xl);font-weight:650;letter-spacing:-.3px}
-.page-head h2::after{content:"";display:block;width:28px;height:2px;background:var(--text);margin-top:6px}
-.page-head p{font-size:var(--fs-s);color:var(--text-2);margin-top:6px}
+.page-head h2::after{content:"";display:block;width:28px;height:2px;background:var(--text);margin-top:var(--sp-2)}
+.page-head p{font-size:var(--fs-s);color:var(--text-2);margin-top:var(--sp-2)}
 .page-head .sp{flex:1}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:var(--r);cursor:pointer;
   border:1px solid var(--border-2);background:var(--surface);color:var(--text);font-size:var(--fs-s);font-weight:520;
@@ -155,10 +170,10 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
 .card-h{padding:10px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:9px;background:var(--surface)}
 .card-h h3{font-size:var(--fs-s);font-weight:620;letter-spacing:-.01em;padding-bottom:2px;border-bottom:1.5px solid var(--text);display:inline-block}
 .card-h .sp{flex:1}
-.card-b > .row{flex-wrap:wrap;row-gap:9px}
+.card-b > .row{flex-wrap:wrap;row-gap:var(--sp-3)}
 .card-b > .row > .muted{flex:1 1 100%}
-.card-b{padding:14px}
-.grid{display:grid;gap:12px}
+.card-b{padding:var(--sp-4)}
+.grid{display:grid;gap:var(--sp-4)}
 /* 进度条统一中性：去掉绿/红彩虹，只保留一个强调色 */
 /* KPI：独立卡片但去掉漂浮感（无投影、细边、统一内距），靠间距分组 */
 /* 主指标（暴露待修复）**独占一行**，其余指标共用一行。
@@ -171,17 +186,21 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
    轨道，比实际卡片数多，右侧就空出一大块（截图里 KPI 行右边缺一块）。
    改成按声明列数平分，行永远填满。 */
 .kpis{background:transparent;border:0;box-shadow:none;overflow:visible;
-  grid-template-columns:repeat(var(--kpi-cols,5),minmax(0,1fr));gap:8px;margin-bottom:16px}
+  grid-template-columns:repeat(var(--kpi-cols,5),minmax(0,1fr));gap:var(--sp-3);margin-bottom:var(--sp-5)}
 .kpi.primary{grid-column:1/-1}
 /* hero：需要放大但**不是计数**的指标（如「总体风险 CRITICAL」这种文字结论），
    用中性强调而非红条；它跨 2 列，所以所在行的列数要相应 +1。 */
 .kpi.hero{grid-column:span 2;border-left:2px solid var(--text)}
 .kpi.hero .v{font-size:var(--fs-2xl);line-height:1.1;font-weight:650}
 .kpi.hero .k{letter-spacing:.04em;font-weight:600}
-.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:none;padding:12px 14px;
-  min-width:0}
-.kpi .k{font-size:var(--fs-xs);color:var(--text-3);font-weight:500;letter-spacing:.01em;display:flex;align-items:center;gap:5px;line-height:1.2}
-.kpi .v{font-size:var(--fs-xl);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:3px;line-height:1.15}
+/* KPI 卡内边距：14px 上下 / 16px 左右。
+   之前是 12px 上下 —— 20px 的数字加上标题与说明，三行内容挤在 87px 高的卡里，
+   上下各 12px 显得"鼓"。给到 14px 后行距松了一点，卡与卡之间仍保持 8px。 */
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:none;
+  padding:var(--sp-4) var(--sp-5);min-width:0}
+.kpi .k{font-size:var(--fs-xs);color:var(--text-3);font-weight:500;letter-spacing:.01em;display:flex;align-items:center;gap:6px;line-height:1.25}
+.kpi .k .i{opacity:.72}
+.kpi .v{font-size:var(--fs-xl);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:4px;line-height:1.15}
 .kpi .v.danger{color:var(--danger)} .kpi .v.ok{color:var(--ok)} .kpi .v.warn{color:var(--warn)}
 /* 文字型 KPI（装的是 CVE 编号 / 风险等级这类文字，不是数字）：
    字号比数字卡小一号才排得下（两个 CVE 编号要竖排两行），
@@ -207,10 +226,10 @@ table{width:100%;border-collapse:collapse;font-size:var(--fs-s)}
    而 .4px 的 letter-spacing 又会同时作用在中文上 ——
    结果中英混排的表头字距不一致，看起来像两套排版混在一起。
    表头的层级靠 font-weight:600 + --surface-2 底色已经足够。 */
-th{text-align:left;padding:9px 12px;font-size:var(--fs-s);font-weight:600;color:var(--text-2);
+th{text-align:left;padding:9px var(--sp-4);font-size:var(--fs-s);font-weight:600;color:var(--text-2);
   background:var(--surface-2);
   border-bottom:1px solid var(--border);white-space:nowrap;position:sticky;top:0;z-index:1}
-td{padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+td{padding:9px var(--sp-4);border-bottom:1px solid var(--border);vertical-align:middle}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 /* 表格行 hover：只给**行内含可点元素**的行加高亮。
    之前所有行都高亮，训练出"每行都能点"的预期，点下去却没反应 ——
@@ -224,7 +243,7 @@ th.sortable:hover{color:var(--text)}
 .muted{color:var(--text-3)}
 .h{font-weight:600}
 .empty-compact{padding:26px 16px}
-.steps{display:block;margin:14px auto 0;padding-left:20px;max-width:560px;text-align:left;color:var(--text-2);font-size:var(--fs-s);line-height:1.9}
+.steps{display:block;margin:var(--sp-4) auto 0;padding-left:var(--sp-5);max-width:560px;text-align:left;color:var(--text-2);font-size:var(--fs-s);line-height:1.9}
 .row > .btn{flex:0 0 auto}
 .empty .btn{flex:0 0 auto}
 .steps b{display:inline;font-weight:600;color:var(--text)}
@@ -249,7 +268,7 @@ pre{background:var(--surface-2);border:1px solid var(--border);border-radius:var
 input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--border-2);border-radius:var(--r);
   background:var(--surface);color:var(--text);font-size:var(--fs-s);transition:.12s}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row{display:flex;gap:var(--sp-3);flex-wrap:wrap;align-items:center}
 .row>*{flex:1;min-width:0}
 .row>.f150{flex:0 0 130px}
 .row>.f190{flex:0 0 170px}
@@ -279,16 +298,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .about-lead b{color:var(--text);font-weight:600}
 /* 能力链路：把"发现→判定→加固→取证→监控"画成一条有编号的流程，
    比一张两列表格更能看出这是**闭环**而不是五个并列功能。 */
-.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--sp-3)}
 .flow-step{position:relative;padding:11px 12px 11px 13px;background:var(--surface-2);
   border:1px solid var(--border);border-radius:var(--r);border-left:2px solid var(--accent-border)}
 .flow-n{position:absolute;top:9px;right:10px;font-size:var(--fs-2xs);font-weight:700;
   color:var(--text-3);font-variant-numeric:tabular-nums}
 .flow-k{font-size:var(--fs-s);font-weight:620;color:var(--text);margin-bottom:3px}
-.flow-v{font-size:var(--fs-xs);color:var(--text-2);line-height:1.65;padding-right:16px}
+.flow-v{font-size:var(--fs-xs);color:var(--text-2);line-height:1.65;padding-right:var(--sp-5)}
 /* 修复基线：每个分支一行，"8.2 → 8.2.35" 这种映射一眼能扫完，
    比挤在一行用 · 连接更易读。 */
-.base-list{display:flex;flex-direction:column;gap:5px}
+.base-list{display:flex;flex-direction:column;gap:var(--sp-2)}
 .base-row{display:flex;align-items:baseline;gap:8px;font-size:var(--fs-s);
   padding:5px 9px;background:var(--surface-2);border-radius:var(--r);border:1px solid var(--border)}
 .base-k{color:var(--text-3);font-weight:600;min-width:26px}
@@ -296,18 +315,18 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .base-v{color:var(--text);font-weight:640}
 /* 使用边界：这是"请勿忽略"的内容，用警示色左边框 + 更松的行距，
    让它在视觉上就比其它卡片更"重"。 */
-.boundary{margin:0;padding-left:18px;font-size:var(--fs-s);color:var(--text-2);line-height:1.95}
+.boundary{margin:0;padding-left:var(--sp-5);font-size:var(--fs-s);color:var(--text-2);line-height:1.95}
 .boundary li{margin-bottom:5px}
 .boundary li:last-child{margin-bottom:0}
 .evi{background:var(--surface-2);border:1px solid var(--border);border-left:2px solid var(--accent-border);
-  border-radius:0 var(--r) var(--r) 0;padding:6px 10px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:5px;}
-.fixbox{background:var(--ok-soft);border:1px solid var(--ok-border);border-radius:var(--r);padding:10px 12px;font-size:var(--fs-s)}
+  border-radius:0 var(--r) var(--r) 0;padding:var(--sp-2) var(--sp-3);font-size:var(--fs-xs);color:var(--text-2);margin-bottom:5px}
+.fixbox{background:var(--ok-soft);border:1px solid var(--ok-border);border-radius:var(--r);padding:var(--sp-3) var(--sp-4);font-size:var(--fs-s)}
 .fixbox.warn{background:var(--warn-soft);border-color:var(--warn-border)}
 .fixbox ul{margin:5px 0 0 15px;padding:0} .fixbox li{margin-bottom:2px}
 /* ---- 关键指标强调：0 值时收敛为中性，非 0 时升级为视觉重心 ---- */
 /* 用左侧色条 + 描边强调，不用渐变 —— 与"扁平、无渐变"的设计规范保持一致 */
 .kpi.primary{border-color:var(--danger-border);border-left:2px solid var(--danger);border-radius:var(--r-4);
-  display:flex;align-items:center;gap:16px;padding:14px 18px}
+  display:flex;align-items:center;gap:var(--sp-5);padding:var(--sp-4) var(--sp-5)}
 /* 主指标独占一行后改横向排布：数值在左、标签与说明在右。
    原来那条细进度条（.mini）横排下会变成一条悬在右侧的长红线（像渲染残留），
    所以改成贴在数值下方的短下划线，不再单独占一列。 */
@@ -321,25 +340,28 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .kpi.primary .kpi-body .d{font-size:var(--fs-xs);color:var(--text-3);margin-top:3px}
 /* 进度条挪进数值内部：放在 .num 下方，宽 64px，与红色下划线合并成一条 */
 .kpi.primary .mini{display:none}
-.kpi .row-v{display:flex;align-items:baseline;gap:6px}
+.kpi .row-v{display:flex;align-items:baseline;gap:var(--sp-2)}
 .kpi .of{font-size:var(--fs-xs);color:var(--text-3);font-weight:500}
-.kpi .mini{height:3px;background:var(--surface-3);border-radius:2px;margin:6px 0 4px;max-width:180px;overflow:hidden}
+.kpi .mini{height:3px;background:var(--surface-3);border-radius:2px;margin:var(--sp-2) 0 var(--sp-1);max-width:180px;overflow:hidden}
 .kpi .mini span{display:block;height:100%;background:var(--danger);border-radius:2px}
-.kpi.primary .k{text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+/* 主指标标题：不用 text-transform:uppercase —— 对中文无效，
+   只让 "PHP" 这类英文变 shouting；而 letter-spacing 又同时作用在中文上，
+   中英混排字距不一致像两套排版。 */
+.kpi.primary .k{letter-spacing:.02em;font-weight:600}
 .kpi.primary .v{color:var(--danger)}
 .kpi.quiet .v{color:var(--text-3)}
 .kpi.quiet .k{color:var(--text-3)}
 
 /* ---- 提醒条（替代原先挤在侧边栏底部的静态信息块）---- */
-.alert{display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:var(--r-lg);
-  border:1px solid var(--danger-border);background:var(--danger-soft);margin-bottom:14px;font-size:var(--fs-s);line-height:1.6}
+.alert{display:flex;gap:var(--sp-3);align-items:flex-start;padding:11px var(--sp-4);border-radius:var(--r-lg);
+  border:1px solid var(--danger-border);background:var(--danger-soft);margin-bottom:var(--sp-4);font-size:var(--fs-s);line-height:1.6}
 .alert.ok{border-color:var(--ok-border);background:var(--ok-soft)}
 .alert.warn{border-color:var(--warn-border);background:var(--warn-soft)}
 .alert .ic{flex:0 0 16px;margin-top:1px;color:var(--danger)}
 .alert.ok .ic{color:var(--ok)} .alert.warn .ic{color:var(--warn)}
 .alert b{display:block;margin-bottom:1px}
 .alert .body{flex:1;min-width:0}
-.alert .act{margin-left:auto;flex:0 0 auto;display:flex;gap:6px;align-items:center}
+.alert .act{margin-left:auto;flex:0 0 auto;display:flex;gap:var(--sp-2);align-items:center}
 
 /* ---- 侧栏折叠 / 移动端 ---- */
 .sidebar{transition:width .18s ease,transform .18s ease}
@@ -354,8 +376,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
   .sidebar{transform:translateX(-100%);box-shadow:0 8px 24px rgba(16,20,26,.12)}
   .sidebar.open{transform:none}
   .main{margin-left:0}
-  .content{padding:16px}
-  .topbar{padding:0 14px}
+  .content{padding:var(--sp-5)}
+  .topbar{padding:0 var(--sp-4)}
   .mobile-btn{display:grid}
   /* 窄屏：5 列太挤，降为 3 列（主指标仍独占整行） */
   .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -392,11 +414,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
   box-shadow:0 18px 48px rgba(16,20,26,.18);z-index:81}
 .modal.on{display:flex}
-.modal h3{margin:0;padding:16px 18px 4px;font-size:var(--fs-xl);font-weight:650;flex:0 0 auto}
+.modal h3{margin:0;padding:var(--sp-5) var(--sp-5) var(--sp-1);font-size:var(--fs-xl);font-weight:650;flex:0 0 auto}
 /* 正文超出时自己滚，标题与按钮始终留在可视区内 */
-.modal .mbody{padding:0 18px 14px;color:var(--text-2);font-size:var(--fs-s);line-height:1.7;
+.modal .mbody{padding:0 var(--sp-5) var(--sp-4);color:var(--text-2);font-size:var(--fs-s);line-height:1.7;
   overflow-y:auto;flex:1 1 auto;min-height:0}
-.modal .mfoot{display:flex;gap:8px;justify-content:flex-end;padding:11px 18px;flex:0 0 auto;
+.modal .mfoot{display:flex;gap:var(--sp-3);justify-content:flex-end;padding:11px var(--sp-5);flex:0 0 auto;
   border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 var(--r-lg) var(--r-lg)}
 
 
@@ -421,17 +443,17 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 /* ---- 告警铃铛 ---- */
 #btn-alert{position:relative}
 #btn-alert.has-crit .i{color:var(--danger)}
-.badge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 4px;
+.badge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 var(--sp-1);
   border-radius:8px;background:var(--danger);color:#fff;font-size:var(--fs-2xs);line-height:15px;
   text-align:center;font-variant-numeric:tabular-nums}
 .pop-bg{position:fixed;inset:0;z-index:89}
 .pop{position:fixed;right:14px;top:58px;width:min(392px,92vw);background:var(--surface);
   border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:0 18px 48px rgba(16,20,26,.18);
   z-index:90;overflow:hidden}
-.pop-h{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--border);
+.pop-h{display:flex;align-items:center;gap:var(--sp-3);padding:11px var(--sp-4);border-bottom:1px solid var(--border);
   background:var(--surface-2)}
 .pop-b{max-height:min(420px,62vh);overflow:auto}
-.alert-item{display:flex;gap:9px;align-items:flex-start;padding:11px 14px;
+.alert-item{display:flex;gap:var(--sp-3);align-items:flex-start;padding:11px var(--sp-4);
   border-bottom:1px solid var(--border)}
 .alert-item:last-child{border-bottom:0}
 .alert-item.crit .i{color:var(--danger)} .alert-item.warn .i{color:var(--warn)}
@@ -456,14 +478,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
    全部动效在 prefers-reduced-motion 下关闭。 */
 .card,.kpi,.jstat,.dev-card,.job{
   transition:transform .16s ease, box-shadow .16s ease, border-color .16s ease,
-             background-color .16s ease;
-}
+             background-color .16s ease}
 .kpi.crit .v{color:var(--danger)}
 .kpi:hover,.jstat:hover,.dev-card:hover{
   transform:translateY(-1px);
   border-color:var(--border-2);
-  box-shadow:0 6px 18px rgba(16,20,26,.07);
-}
+  box-shadow:0 6px 18px rgba(16,20,26,.07)}
 [data-theme="dark"] .kpi:hover,[data-theme="dark"] .jstat:hover,
 [data-theme="dark"] .dev-card:hover{box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .card:hover{border-color:var(--border-2)}
@@ -487,20 +507,20 @@ table:has(#a-body) th:last-child,table:has(#a-body) td:last-child{white-space:no
 table:has(#a-body) td:last-child .btn{margin-left:4px}
 table:has(#r-body) td:last-child{white-space:nowrap;width:150px;text-align:right}
 /* 报告格式：三个小链接做成紧凑分组，避免挤占列宽 */
-.fmt-l{display:inline-block;padding:2px 8px;font-size:var(--fs-xs);white-space:nowrap;color:var(--text-2);border:1px solid var(--border);border-radius:3px;text-decoration:none;margin-left:4px;transition:.12s}
+.fmt-l{display:inline-block;padding:2px var(--sp-3);font-size:var(--fs-xs);white-space:nowrap;color:var(--text-2);border:1px solid var(--border);border-radius:3px;text-decoration:none;margin-left:var(--sp-1);transition:.12s}
 .fmt-l:hover{color:var(--accent);border-color:var(--accent-border);background:var(--accent-soft)}
 .modal.wide{width:min(760px,92vw);max-width:760px}
 .hd-list{border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
-.hd-item{padding:10px 12px;border-bottom:1px solid var(--border)}
+.hd-item{padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--border)}
 .hd-item:last-child{border-bottom:0}
-.hd-k{display:flex;align-items:baseline;gap:10px}
+.hd-k{display:flex;align-items:baseline;gap:var(--sp-3)}
 .hd-k code{font-size:var(--fs-s);color:var(--text)}
 .hd-v{margin-left:auto;font-variant-numeric:tabular-nums;font-size:var(--fs-s);color:var(--text-2);white-space:nowrap}
 .hd-why{margin-top:5px;font-size:var(--fs-xs);line-height:1.65;color:var(--text-3)}
 .act-row{display:flex;gap:4px;justify-content:flex-end;align-items:center}
 .icon-btn{padding:3px 6px}
 /* 审计表：来源是 IP，不能折行；行高比资产表更紧 */
-table:has(#au-body) td{white-space:nowrap;padding:7px 10px}
+table:has(#au-body) td{white-space:nowrap;padding:7px var(--sp-3)}
 table:has(#au-body) th:nth-child(1),table:has(#au-body) td:nth-child(1){width:158px}
 table:has(#au-body) th:nth-child(2),table:has(#au-body) td:nth-child(2){width:96px}
 table:has(#au-body) th:nth-child(3),table:has(#au-body) td:nth-child(3){width:112px}
@@ -543,8 +563,8 @@ svg circle.seg:hover,svg circle[data-seg]:hover{opacity:.88;filter:brightness(1.
 }
 
 /* ---- 任务中心统计条 ---- */
-.job-stat{display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap}
-.jstat{flex:1 1 130px;display:flex;align-items:baseline;gap:8px;padding:10px 14px;
+.job-stat{display:flex;gap:var(--sp-3);margin-bottom:var(--sp-4);flex-wrap:wrap}
+.jstat{flex:1 1 130px;display:flex;align-items:baseline;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
 .jstat b{font-size:var(--fs-2xl);font-weight:640;font-variant-numeric:tabular-nums}
 .jstat span{font-size:var(--fs-xs);color:var(--text-3)}
@@ -601,16 +621,16 @@ th.sortable.asc::after{content:"\2191";opacity:.95}
 th.sortable.desc::after{content:"\2193";opacity:.95}
 
 /* ---- 批量操作条 ---- */
-.bulk{display:flex;align-items:center;gap:9px;padding:8px 14px;background:var(--accent-soft);
+.bulk{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--accent-soft);
   border-bottom:1px solid var(--accent-border);font-size:var(--fs-s);flex-wrap:wrap}
 .bulk .n{color:var(--text-2)}
 input[type=checkbox]{width:auto;accent-color:var(--accent)}
 /* ---- 设备卡片 ---- */
 .dev-grid{grid-template-columns:repeat(auto-fill,minmax(310px,1fr))}
-.dev{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 13px;
+.dev{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:var(--sp-4) 13px;
   cursor:pointer;transition:.14s}
 .dev:hover{border-color:var(--border-3);background:var(--surface-2)}
-.dev-top{display:flex;align-items:flex-start;gap:9px}
+.dev-top{display:flex;align-items:flex-start;gap:var(--sp-3)}
 .dev-ico{width:28px;height:28px;border-radius:var(--r);background:var(--surface-3);color:var(--text-2);
   display:grid;place-items:center;flex:0 0 28px}
 .dev h4{font-size:var(--fs-l);font-weight:600;line-height:1.35}
@@ -624,17 +644,46 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
 .port.php{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-border)}
 
 /* ---- 图表 ---- */
-.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-4);margin-bottom:var(--sp-4)}
 @media(max-width:1100px){.chart-row{grid-template-columns:1fr}}
-.legend{display:flex;flex-direction:column;gap:7px;font-size:var(--fs-s);min-width:132px;max-width:240px;margin-right:auto}
-.legend div{display:grid;grid-template-columns:7px minmax(60px,auto) auto;gap:8px;align-items:center;justify-content:start}
-.legend .sw{width:7px;height:7px;border-radius:50%;flex:0 0 7px}
-.legend .vv{justify-self:start;min-width:20px;text-align:right;font-weight:600;font-size:var(--fs-xs);font-variant-numeric:tabular-nums;color:var(--text-2)}
-.bar-line{display:flex;align-items:center;gap:10px;font-size:var(--fs-s);margin-bottom:7px}
+/* 暴露面构成：环形图 + 图例。
+   之前 track 环宽 18px、分段宽 11px —— 底下露出一圈 3.5px 的宽灰边，
+   看着像"画粗了没对齐"。现在两者同宽 11px，环带严丝合缝。 */
+.donut-wrap{display:flex;gap:var(--sp-6);align-items:center;flex-wrap:wrap}
+.donut{flex:0 0 160px}
+/* 图例：名称 · 百分比 · 数量三列右对齐。
+   之前只有名称 + 数量，百分比要读者自己算 —— 而"暴露占 17%"恰恰是
+   最该一眼看到的信息。
+   百分比与数量**紧挨着**（gap 只有 6px）：它们是同一个数的两种写法，
+   隔太远会被读成两列独立数据。 */
+.legend{display:flex;flex-direction:column;gap:var(--sp-2);font-size:var(--fs-s);
+  flex:1;min-width:190px;max-width:280px;margin-right:auto}
+.lg-row{display:grid;grid-template-columns:8px minmax(56px,1fr) auto auto;
+  gap:6px;align-items:center}
+.lg-row .sw{width:8px;height:8px;border-radius:2px;flex:0 0 8px}
+.lg-name{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg-pct{color:var(--text-3);font-size:var(--fs-xs);font-variant-numeric:tabular-nums;
+  text-align:right;min-width:30px}
+.lg-row .vv{justify-self:end;min-width:20px;text-align:right;font-weight:650;
+  font-size:var(--fs-s);font-variant-numeric:tabular-nums;color:var(--text)}
+/* 设备类型条形图：单一强调色。
+   之前按索引循环 --chart-1..4，那套色阶是给"多序列图"用的；
+   这里只是一组有序的计数，用四种颜色会暗示"主机/FTP/PHP 是不同类别"，
+   其实它们只是数量不同 —— 颜色在这里没有信息量，只有干扰。 */
+.bar-line{display:flex;align-items:center;gap:var(--sp-3);font-size:var(--fs-s);margin-bottom:var(--sp-2)}
 .bar-line .nm{width:132px;flex:0 0 132px;color:var(--text-2);font-size:var(--fs-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar-line .track{flex:1;height:4px;border-radius:2px;background:var(--surface-3);overflow:hidden}
-.bar-line .fill{display:block;height:100%;background:var(--chart-1);border-radius:2px}
+.bar-line .track{flex:1;height:6px;border-radius:3px;background:var(--surface-3);overflow:hidden}
+.bar-line .fill{display:block;height:100%;background:var(--chart-1);border-radius:3px}
 .bar-line .n{width:30px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;font-size:var(--fs-xs);color:var(--text-2)}
+/* 修复进度：堆叠条 + 图例。
+   条限宽 560px —— 撑满整张卡（约 1300px）时分段边界细得看不出来，
+   "暴露 17%"根本目测不出；限宽后比例才一目了然。 */
+.stack-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;
+  background:var(--surface-3);margin-bottom:var(--sp-4);max-width:560px}
+.stack-bar i{display:block;height:100%}
+.stack-legend{display:flex;gap:var(--sp-5);flex-wrap:wrap;align-items:center}
+.stack-item{display:flex;align-items:center;gap:6px}
+.stack-item .sw{width:8px;height:8px;border-radius:2px;flex:0 0 8px}
 
 /* ---- 任务中心 ---- */
 .job{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);margin-bottom:9px;overflow:hidden}
@@ -642,7 +691,7 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
   border-bottom:1px solid var(--border)}
 .job-h .t{font-weight:580;font-size:var(--fs-s)}
 .job-h .sp{flex:1}
-.job-b{padding:10px 12px}
+.job-b{padding:var(--sp-3) var(--sp-4)}
 .pbar{height:4px;background:var(--surface-3);border-radius:3px;overflow:hidden;margin:7px 0 5px}
 .pbar i{display:block;height:100%;background:var(--text-2);border-radius:3px;transition:width .45s cubic-bezier(.22,.61,.36,1)}
 .pbar.run i{background:var(--accent)}
@@ -670,10 +719,10 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
 .drawer.on{transform:none;visibility:visible;transition:.24s cubic-bezier(.4,0,.2,1),visibility 0s}
 .drawer-h{padding:13px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
 .drawer-h h3{font-size:var(--fs-xl);font-weight:620}
-.drawer-b{padding:14px 16px;overflow-y:auto;flex:1}
+.drawer-b{padding:var(--sp-4) var(--sp-5);overflow-y:auto;flex:1}
 .drawer-f{padding:11px 16px;border-top:1px solid var(--border);display:flex;gap:7px;align-items:center;background:var(--surface-2)}
 .drawer-f .sp{flex:1}
-.sect{margin-bottom:16px}
+.sect{margin-bottom:var(--sp-5)}
 /* 小节标题：纯中文，uppercase 无效 —— 去掉，只保留字重与字距 */
 .sect-t{font-size:var(--fs-2xs);font-weight:620;color:var(--text-3);letter-spacing:.4px;
   margin-bottom:7px;display:flex;align-items:center;gap:7px}
@@ -682,15 +731,15 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
 /* ---- Toast ---- */
 .toast-wrap{position:fixed;right:18px;bottom:18px;z-index:90;display:flex;flex-direction:column;gap:7px}
 .toast{background:var(--surface);border:1px solid var(--border-2);border-left:2px solid var(--accent);
-  border-radius:var(--r);padding:8px 12px;box-shadow:0 4px 14px rgba(16,20,26,.1);font-size:var(--fs-s);min-width:220px;
+  border-radius:var(--r);padding:var(--sp-3) var(--sp-4);box-shadow:0 4px 14px rgba(16,20,26,.1);font-size:var(--fs-s);min-width:220px;
   animation:tin .2s ease}
 .toast.ok{border-left-color:var(--ok)} .toast.err{border-left-color:var(--danger)} .toast.warn{border-left-color:var(--warn)}
 @keyframes tin{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
 .hide{display:none!important}
-.editable{border:1px solid transparent;border-radius:3px;padding:1px 4px;cursor:text;display:inline-block;min-width:40px}
+.editable{border:1px solid transparent;border-radius:3px;padding:1px var(--sp-1);cursor:text;display:inline-block;min-width:40px}
 .editable:hover{background:var(--surface-3);border-color:var(--border)}
 .editable:focus{background:var(--surface);border-color:var(--accent);outline:none;box-shadow:0 0 0 2px var(--accent-soft)}
-.dz{border:1px dashed var(--border-2);border-radius:var(--r);padding:16px;text-align:center;color:var(--text-3);
+.dz{border:1px dashed var(--border-2);border-radius:var(--r);padding:var(--sp-5);text-align:center;color:var(--text-3);
   font-size:var(--fs-s);cursor:pointer;transition:.12s}
 .dz:hover,.dz.over{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 

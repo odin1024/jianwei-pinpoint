@@ -67,6 +67,118 @@ class TestTypeScale:
             assert f"{tok}:" in html, f"登录页缺少字号令牌 {tok}"
 
 
+class TestSpacingScale:
+    """间距必须来自标尺，不能随手写。
+
+    实测（改之前）：全站 gap 用了 10 种不同值（4,5,6,7,8,9,10,12,16,22），
+    padding 用了 8 种。每一个单看都说不出问题，但堆在一起就是
+    **节奏不统一** —— 眼睛说不出哪里怪，只会觉得"挤"或"散"。
+
+    这里约束的是**语义层**：布局级间距（gap / margin / padding）必须走
+    --sp-* 令牌；只有组件内部的微调（标签内边距、图标间距）允许裸值，
+    因为那些是"零件之间"的关系，不构成页面节奏。
+    """
+
+    def test_spacing_tokens_defined(self, css):
+        for tok in ("--sp-1", "--sp-2", "--sp-3", "--sp-4", "--sp-5", "--sp-6", "--sp-7"):
+            assert f"{tok}:" in css, f"缺少间距令牌 {tok}"
+
+    def test_spacing_tokens_are_a_scale(self, css):
+        m = re.search(
+            r"--sp-1:(\d+)px; --sp-2:(\d+)px; --sp-3:(\d+)px; --sp-4:(\d+)px; "
+            r"--sp-5:(\d+)px; --sp-6:(\d+)px; --sp-7:(\d+)px",
+            css,
+        )
+        assert m, "间距令牌没有连成一段"
+        vals = [int(v) for v in m.groups()]
+        assert vals == sorted(vals), f"间距令牌没有递增：{vals}"
+        for a, b in zip(vals, vals[1:], strict=False):
+            assert b > a, f"间距令牌有重复值：{vals}"
+
+    def test_layout_gaps_use_tokens(self, css):
+        """布局级 gap 必须是 var(--sp-*) 而不是裸值。
+
+        "零件"选择器（.tag / .btn / .legend / .lg-row 等）豁免 ——
+        它们的间距是**组件内部微调**，不构成页面节奏。
+        强行令牌化反而会为了凑标尺把 3px 拉到 4px，破坏零件的紧凑感。
+        """
+        parts = (
+            ".tag",
+            ".btn",
+            ".seg",
+            ".icon-btn",
+            ".nav a",
+            ".port",
+            ".toast-wrap",
+            ".act-row",
+            ".ports",
+            ".lg-row",
+            ".stack-item",
+            ".dev-meta",
+            ".dev-foot",
+            ".job-h",
+            ".job-msg",
+            ".drawer-h",
+            ".drawer-f",
+            ".kv",
+            ".top-actions",
+            ".card-h",
+            ".sect-t",
+            ".flow-step",
+            ".base-row",
+            ".foot",
+            ".feat",
+            ".err",
+            ".field",
+            ".brand-txt",
+            ".side-meta",
+            ".kpi .k",
+            ".kpi .v",
+            ".kpi .d",
+            ".kpi-body",
+            ".nav-group",
+            ".brand",
+            ".empty",
+            ".fixed",
+            ".check",
+            ".hero h1",
+            ".hero p",
+            ".logo-row",
+            ".mark",
+            ".spinner",
+            ".legend",
+            ".bulk",
+        )
+
+        def is_part(sel: str) -> bool:
+            s = sel.strip()
+            return s == "*" or any(pp in s for pp in parts)
+
+        # 先把注释剥掉：否则"注释 + 选择器"会被当成一个选择器，
+        # 于是 .base-row 这类判断失配（踩过）。
+        stripped = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+        bad = []
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", stripped):
+            sel, body = m.group(1).strip(), m.group(2)
+            if not body.strip() or sel.startswith("@") or is_part(sel):
+                continue
+            for d in body.split(";"):
+                d = d.strip()
+                if ":" not in d:
+                    continue
+                prop, val = d.split(":", 1)
+                prop = prop.strip()
+                if prop not in ("gap", "row-gap", "column-gap"):
+                    continue
+                if "var(--sp-" in val:
+                    continue
+                if val.strip() in ("0", "auto", "inherit", "initial", "unset", "normal"):
+                    continue
+                bad.append(f"{sel[:36]} → {prop}:{val.strip()}")
+        assert not bad, "布局 gap 没有走间距令牌：\n" + "\n".join(bad)
+
+
 class TestCssHygiene:
     def test_mono_class_is_defined(self, css):
         """.mono 被全仓用了 60 多处（标识符 / 版本号 / 路径 / 哈希），

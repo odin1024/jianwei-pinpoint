@@ -3,7 +3,11 @@ async function loadOverview(c){
   S.assets=(await api('/api/assets')).assets;
   STATE.overview=o; renderSideStat();
   const exp=[['exposed',o.exposed],['unknown',o.unknown],['patched',o.patched],['not_php',o.not_php]];
-  const COL={'exposed':'var(--danger)','patched':'var(--text-2)','not_php':'var(--chart-mute)','unknown':'var(--text-3)'};
+  // 环图四档用**独立的语义色**，不用正文色：
+  // 之前「已修复」是 var(--text-2)（正文色），于是环图里最大的一段看起来
+  // 像一段深色文字而不是数据色，图表与正文的视觉语言串了。
+  const COL={'exposed':'var(--exp-exposed)','patched':'var(--exp-patched)',
+    'not_php':'var(--exp-none)','unknown':'var(--exp-unknown)'};
   const total=Math.max(1,exp.reduce((s,x)=>s+x[1],0));
   let acc=0;
   const arcs=exp.map(([k,v])=>{
@@ -48,15 +52,20 @@ async function loadOverview(c){
   <div class="chart-row">
     <div class="card">
       <div class="card-h"><h3>PHP 暴露面构成</h3><div class="sp"></div><span class="muted" style="font-size:var(--fs-xs)">共 ${o.total_assets} 台</span></div>
-      <div class="card-b" style="display:flex;gap:22px;align-items:center;flex-wrap:wrap">
-        <svg viewBox="0 0 160 160" width="160" height="160" style="flex:0 0 160px">
-          <circle cx="80" cy="80" r="56" fill="none" stroke="var(--surface-3)" stroke-width="18"/>
+      <div class="card-b donut-wrap">
+        <svg class="donut" viewBox="0 0 160 160" width="160" height="160">
+          <circle cx="80" cy="80" r="56" fill="none" stroke="var(--surface-3)" stroke-width="11"/>
           ${arcs}
-          <text x="80" y="76" text-anchor="middle" font-size="10.5" fill="var(--text-3)">暴露</text>
-          <text x="80" y="96" text-anchor="middle" font-size="20" font-weight="650" fill="var(--text)">${o.exposed}</text>
+          <text x="80" y="75" text-anchor="middle" font-size="11" fill="var(--text-3)">暴露</text>
+          <text x="80" y="97" text-anchor="middle" font-size="21" font-weight="650" fill="var(--text)">${o.exposed}</text>
         </svg>
-        <div class="legend" style="flex:1;min-width:140px">
-          ${exp.map(([k,v])=>`<div><span class="sw" style="background:${COL[k]}"></span>${esc(EXP[k][1])}<span class="vv num">${v}</span></div>`).join('')}
+        <div class="legend">
+          ${exp.map(([k,v])=>`<div class="lg-row">
+            <span class="sw" style="background:${COL[k]}"></span>
+            <span class="lg-name">${esc(EXP[k][1])}</span>
+            <span class="lg-pct num">${Math.round(v/total*100)}%</span>
+            <span class="vv num">${v}</span>
+          </div>`).join('')}
         </div>
       </div>
     </div>
@@ -64,9 +73,9 @@ async function loadOverview(c){
       <div class="card-h"><h3>设备类型分布</h3><div class="sp"></div>
         <button class="btn sm ghost" onclick="location.hash='discover'">设备发现 →</button></div>
       <div class="card-b">
-        ${types.length?types.map(([k,v],i)=>`<div class="bar-line">
+        ${types.length?types.map(([k,v])=>`<div class="bar-line">
             <span class="nm" title="${esc(k)}">${esc(k)}</span>
-            <span class="track"><i class="fill" style="width:${(v/maxT*100).toFixed(1)}%;background:var(--chart-${(i%4)+1})"></i></span>
+            <span class="track"><i class="fill" style="width:${(v/maxT*100).toFixed(1)}%"></i></span>
             <span class="n num">${v}</span></div>`).join('')
           :'<div class="empty">'+ico('radar')+'<b>还没有资产</b><p>去「设备发现」跑一次网段扫描</p></div>'}
       </div>
@@ -80,21 +89,20 @@ async function loadOverview(c){
       ${(()=>{
         const tot=(o.exposed||0)+(o.unknown||0)+(o.patched||0)+(o.not_php||0)||1;
         const seg=[
-          ['暴露',o.exposed||0,'var(--danger)'],
-          ['待确认',o.unknown||0,'var(--text-3)'],
-          ['已修复',o.patched||0,'var(--text-2)'],
-          ['不涉及',o.not_php||0,'var(--chart-mute)'],
+          ['暴露',o.exposed||0,'var(--exp-exposed)'],
+          ['待确认',o.unknown||0,'var(--exp-unknown)'],
+          ['已修复',o.patched||0,'var(--exp-patched)'],
+          ['不涉及',o.not_php||0,'var(--exp-none)'],
         ];
         // 进度条限制最大宽度：原来撑满整张卡片（约 1300px），
         // 8px 高的条被拉到那么宽，分段边界极细、"暴露 17%"根本目测不出来，
         // 图例文字反而承担了全部信息量。收到 560px 后比例才看得清。
-        return `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;
-            background:var(--surface-3);margin-bottom:12px;max-width:560px">
+        return `<div class="stack-bar">
           ${seg.map(([n,v,c])=>v?`<i title="${n} ${v} 台" style="width:${(v/tot*100).toFixed(2)}%;background:${c}"></i>`:'').join('')}
         </div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-          ${seg.map(([n,v,c])=>`<div style="display:flex;align-items:center;gap:7px">
-            <span style="width:7px;height:7px;border-radius:50%;background:${c};display:inline-block"></span>
+        <div class="stack-legend">
+          ${seg.map(([n,v,c])=>`<div class="stack-item">
+            <span class="sw" style="background:${c}"></span>
             <span class="muted" style="font-size:var(--fs-xs)">${n}</span>
             <b class="num" style="font-size:var(--fs-s);font-weight:600">${v}</b>
             <span class="muted num" style="font-size:var(--fs-xs)">${Math.round(v/tot*100)}%</span>
