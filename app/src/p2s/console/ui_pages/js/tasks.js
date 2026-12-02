@@ -103,6 +103,11 @@ function renderJobs(){
   if(nx) nx.onclick=()=>{if(taskPage<pages-1){taskPage++;renderJobs()}};
 }
 async function deleteJob(id){
+  // 删除前必须确认：同页的「清理已完成」有确认，单条删除却没有 ——
+  // 连点几下就是几条 DELETE 打出去，误操作代价太大。
+  const ok=await askConfirm({title:'删除任务',
+    body:'将删除这条任务记录及其运行状态，不可恢复。',okText:'删除',danger:true});
+  if(!ok) return;
   try{await api('/api/jobs/'+id,{method:'DELETE'});toast('已删除','ok');
     S.jobs=S.jobs.filter(j=>j.id!==id);renderJobs()}
   catch(e){toast('删除失败: '+e.message,'err')}

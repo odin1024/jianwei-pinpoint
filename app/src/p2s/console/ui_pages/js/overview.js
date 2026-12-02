@@ -256,7 +256,9 @@ function renderDevices(box,assets){
   box.innerHTML=assets.map(a=>{
     const exp=EXP[a.exposure]||['mute',a.exposure||'未知'];
     const phpPorts=(a.services||[]).filter(s=>s.php_hint).map(s=>s.port);
-    return `<div class="dev" onclick="openAsset(${jss(a.host)})">
+    return `<div class="dev" role="button" tabindex="0"
+      onclick="openAsset(${jss(a.host)})"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAsset(${jss(a.host)})}">
       <div class="dev-top">
         <div class="dev-ico">${ico(DEV_ICON[a.device_type]||'box')}</div>
         <div style="min-width:0;flex:1">

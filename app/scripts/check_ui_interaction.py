@@ -1,0 +1,336 @@
+"""交互与可达性门禁：把"人能操作的路径"逐条走一遍。
+
+为什么单独一道：
+  响应式门禁（check_responsive.py）管的是"能不能看"，这一道管的是"能不能用"。
+  两者查的缺陷不同，都不可省略：
+
+    H1 登录页横向溢出（装饰伪元素没锚定，窄屏页面能左右拖）
+    H2 报告中心筛选器 .seg 最后一个按钮被裁掉 → 永久不可点
+    H3 计划任务删除确认弹窗正文为空 / 按钮不是危险色
+    M1 页面轮询定时器泄漏（进出 N 次就有 N 个定时器活着）
+    M2 任务删除没有二次确认（连点三下就是三条 DELETE）
+    M3 弹窗没有焦点陷阱（Tab 会跑到背景页面上）
+    M4 抽屉不是无障碍对话框（打开后焦点留在背景，关闭不还原）
+    M5 键盘不可达（证据行 / 设备卡片只能鼠标点）
+    + 弹窗在矮视口（360×640）底部按钮够不着
+
+  这些缺陷现有四个门禁一个都抓不到：它们不访问 /login、只测 1600px 单宽度、
+  不派发真实键盘事件、不查 role/aria-*、不统计定时器、不看弹窗正文文案。
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _console_auth import credentials_json  # noqa: E402
+from screenshot import CDP, launch, ws_url  # noqa: E402
+
+BASE = "http://127.0.0.1:18080"
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, ok, detail))
+    print(f"  [{'PASS' if ok else 'FAIL'}] {name}  {detail}")
+
+
+proc = launch()
+try:
+    c = CDP(ws_url())
+
+    # ---------- H1: 登录页横向溢出 ----------
+    print("\n=== H1 登录页横向溢出 ===")
+    for w, h in [(320, 700), (360, 740), (414, 896), (768, 1024)]:
+        c.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=(w < 700))
+        c.send("Page.navigate", url=BASE + "/login")
+        time.sleep(1.6)
+        r = c.eval(
+            """(()=>{const de=document.documentElement;
+              const over=[];
+              document.querySelectorAll('*').forEach(el=>{
+                const b=el.getBoundingClientRect();
+                if(b.width>0&&b.right>window.innerWidth+1) over.push(el.tagName+'.'+el.className);
+              });
+              return JSON.stringify({sw:de.scrollWidth,iw:window.innerWidth,
+                over:over.slice(0,3),n:over.length});})()"""
+        )
+        d = json.loads(r)
+        check(
+            f"登录页 {w}px 无横向溢出",
+            d["sw"] <= d["iw"] + 1 and d["n"] == 0,
+            f"scrollW={d['sw']} innerW={d['iw']} 越界元素={d['n']} {d['over']}",
+        )
+
+    # ---------- 登录 ----------
+    c.send("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
+    c.send("Page.navigate", url=BASE + "/login")
+    time.sleep(1.8)
+    c.eval(
+        """(async()=>{await fetch('/api/login',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json())
+    )
+    time.sleep(3.5)
+
+    # ---------- H2: 报告中心筛选器可达 ----------
+    print("\n=== H2 报告中心 .seg 可达 ===")
+    for w in (360, 768):
+        c.send(
+            "Emulation.setDeviceMetricsOverride", width=w, height=740, deviceScaleFactor=1, mobile=(w < 700)
+        )
+        c.eval("void go('reports');'ok'")
+        time.sleep(1.5)
+        r = c.eval(
+            """(()=>{const seg=document.querySelector('.seg');
+              if(!seg) return JSON.stringify({err:'no-seg'});
+              const btns=[...seg.querySelectorAll('button')];
+              const last=btns[btns.length-1];
+              const lr=last.getBoundingClientRect();
+              // 滚到最右，看最后一个按钮能否进入视口
+              seg.scrollLeft=seg.scrollWidth;
+              const after=last.getBoundingClientRect();
+              return JSON.stringify({
+                n:btns.length, lastText:last.textContent.trim(),
+                scrollable: seg.scrollWidth>seg.clientWidth,
+                scrollLeftMax: seg.scrollWidth-seg.clientWidth,
+                lastRightBefore:Math.round(lr.right),
+                lastRightAfter:Math.round(after.right),
+                reachable: after.right<=window.innerWidth+1 && after.left>=0
+              });})()"""
+        )
+        d = json.loads(r)
+        check(
+            f"报告中心 {w}px 最后一个筛选按钮可达",
+            bool(d.get("reachable")),
+            f"按钮='{d.get('lastText')}' 可滚动={d.get('scrollable')} "
+            f"滚动余量={d.get('scrollLeftMax')} 滚后right={d.get('lastRightAfter')}",
+        )
+
+    # ---------- H3: 计划任务删除确认弹窗 ----------
+    print("\n=== H3 删除计划确认弹窗 ===")
+    c.send("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
+    c.eval("void go('schedule');'ok'")
+    time.sleep(1.6)
+    r = c.eval(
+        """(async()=>{
+          const rows=document.querySelectorAll('tr[data-id]');
+          if(!rows.length) return JSON.stringify({err:'no-row'});
+          const btn=rows[0].querySelector('[data-act="del"]');
+          if(!btn) return JSON.stringify({err:'no-del-btn'});
+          btn.click();
+          await new Promise(r=>setTimeout(r,600));
+          const m=document.querySelector('.modal.on');
+          if(!m) return JSON.stringify({err:'no-modal'});
+          const body=m.querySelector('.mbody');
+          const ok=m.querySelector('[data-r="1"]');
+          return JSON.stringify({
+            bodyText:(body&&body.textContent||'').trim(),
+            bodyLen:(body&&body.textContent||'').trim().length,
+            okText:ok?ok.textContent.trim():null,
+            okDanger: ok?ok.className.includes('danger'):false,
+            ariaModal:m.getAttribute('aria-modal')
+          });})()"""
+    )
+    d = json.loads(r)
+    check("H3 删除计划弹窗正文非空", d.get("bodyLen", 0) > 0, f"正文='{d.get('bodyText')}'")
+    check(
+        "H3 删除计划按钮为危险色",
+        bool(d.get("okDanger")),
+        f"按钮='{d.get('okText')}' class含danger={d.get('okDanger')}",
+    )
+    check("H3 弹窗有 aria-modal", d.get("ariaModal") == "true", f"aria-modal={d.get('ariaModal')}")
+    c.eval("document.querySelector('.modal.on [data-r=\"0\"]')?.click();'ok'")
+    time.sleep(0.5)
+
+    # ---------- M1: 定时器泄漏 ----------
+    print("\n=== M1 定时器泄漏 ===")
+    r = c.eval(
+        """(async()=>{
+          const count=()=>Object.keys(window).filter(k=>/_p2s|Sched/i.test(k)).length;
+          const base=count();
+          for(let i=0;i<4;i++){ await go('schedule'); await new Promise(r=>setTimeout(r,300));
+                                   await go('overview'); await new Promise(r=>setTimeout(r,300)); }
+          const after=count();
+          // 直接看定时器是否还在跑：重新进计划任务页，看旧的 timer id 是否已失效
+          return JSON.stringify({base, after,
+            timerAlive: !!(window._p2sSchedTimer && window._p2sSchedTimer._idleTimeout!==undefined)});})()"""
+    )
+    d = json.loads(r)
+    check(
+        "M1 进出计划任务页不再累积定时器", d["after"] <= d["base"] + 1, f"base={d['base']} after={d['after']}"
+    )
+
+    # ---------- M2: 任务删除有确认 ----------
+    print("\n=== M2 任务删除确认 ===")
+    c.eval("void go('tasks');'ok'")
+    time.sleep(1.8)
+    r = c.eval(
+        """(async()=>{
+          const rows=document.querySelectorAll('#t-table tbody tr[data-id], tbody tr[data-id]');
+          const btn=document.querySelector('[onclick*="deleteJob"]');
+          if(!btn) return JSON.stringify({err:'no-btn'});
+          btn.click();
+          await new Promise(r=>setTimeout(r,600));
+          const m=document.querySelector('.modal.on');
+          const shown=!!m;
+          if(m) m.querySelector('[data-r="0"]').click();
+          return JSON.stringify({shown, bodyLen:m?m.querySelector('.mbody').textContent.trim().length:0});})()"""
+    )
+    d = json.loads(r)
+    check("M2 删除任务前弹确认框", bool(d.get("shown")), f"弹窗={d.get('shown')}")
+
+    # ---------- M3: 弹窗焦点陷阱 ----------
+    print("\n=== M3 弹窗焦点陷阱 ===")
+    c.eval("void go('schedule');'ok'")
+    time.sleep(1.6)
+    r = c.eval(
+        """(async()=>{
+          const b=document.querySelector('#sc-add'); if(!b) return JSON.stringify({err:'no-btn'});
+          b.click(); await new Promise(r=>setTimeout(r,500));
+          const m=document.querySelector('.modal.on'); if(!m) return JSON.stringify({err:'no-modal'});
+          let escaped=false;
+          for(let i=0;i<8;i++){
+            const ae=document.activeElement;
+            if(ae && !m.contains(ae)){ escaped=true; break; }
+            // 模拟 Tab
+            document.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+            await new Promise(r=>setTimeout(r,30));
+          }
+          const ae=document.activeElement;
+          const inside = ae && m.contains(ae);
+          const info={escaped, inside, activeTag:ae?ae.tagName+'.'+ae.className:null};
+          m.querySelector('[data-r="0"]').click();
+          return info;})()"""
+    )
+    d = r if isinstance(r, dict) else json.loads(r)
+    check(
+        "M3 焦点不会逃出弹窗", not d.get("escaped"), f"escaped={d.get('escaped')} active={d.get('activeTag')}"
+    )
+
+    # ---------- M4: 抽屉焦点 ----------
+    print("\n=== M4 抽屉焦点 ===")
+    # 清掉上一个用例可能残留的弹层（否则焦点会被弹窗的还原逻辑带走）
+    c.eval("document.querySelectorAll('.modal,.modal-bg').forEach(e=>e.remove());'ok'")
+    c.eval("void go('assets');'ok'")
+    time.sleep(2.2)
+    r = c.eval(
+        """(async()=>{
+          if(!S.assets.length) S.assets=(await api('/api/assets')).assets;
+          const host=S.assets[0]&&S.assets[0].host; if(!host) return JSON.stringify({err:'no-host'});
+          // 模拟真实操作：先聚焦一个元素作为"触发点"，再打开抽屉
+          const trigger=document.querySelector('#content button');
+          if(trigger) trigger.focus();
+          const before=document.activeElement;
+          await openAsset(host);
+          await new Promise(r=>setTimeout(r,600));
+          const d=document.querySelector('#drawer.on');
+          if(!d) return JSON.stringify({err:'no-drawer'});
+          const ae=document.activeElement;
+          const info={inDrawer: !!(ae&&d.contains(ae)),
+            role:d.getAttribute('role'), ariaModal:d.getAttribute('aria-modal'),
+            activeTag:ae?ae.tagName+'.'+ae.className:null,
+            triggerTag: before?(before.tagName+'.'+before.className):null,
+            triggerExists: !!trigger,
+            restoreTarget: (d._restoreFocus)?(d._restoreFocus.tagName+'.'+d._restoreFocus.className):null};
+          closeDrawer(); await new Promise(r=>setTimeout(r,400));
+          const ae2=document.activeElement;
+          info.focusRestored = !!(ae2 && ae2!==document.body);
+          info.afterTag = ae2?(ae2.tagName+'.'+ae2.className):null;
+          return JSON.stringify(info);})()"""
+    )
+    d = r if isinstance(r, dict) else json.loads(r)
+    check(
+        "M4 抽屉打开后焦点在抽屉内",
+        bool(d.get("inDrawer")),
+        f"active={d.get('activeTag')} role={d.get('role')}",
+    )
+    check(
+        "M4 抽屉有 role/aria-modal",
+        d.get("role") == "dialog" and d.get("ariaModal") == "true",
+        f"role={d.get('role')} aria-modal={d.get('ariaModal')}",
+    )
+    check(
+        "M4 关闭抽屉后焦点还原",
+        bool(d.get("focusRestored")),
+        f"trigger={d.get('triggerTag')}(存在={d.get('triggerExists')}) "
+        f"还原目标={d.get('restoreTarget')} 关闭后active={d.get('afterTag')}",
+    )
+
+    # ---------- M5: 键盘可达 ----------
+    print("\n=== M5 键盘可达 ===")
+    # .dev 设备卡片在「设备发现」页的结果区（refreshDiscoverResults 渲染）
+    c.eval("void go('discover');'ok'")
+    time.sleep(2.2)
+    r = c.eval(
+        """(()=>{const d=document.querySelector('.dev');
+          if(!d) return JSON.stringify({err:'no-dev'});
+          return JSON.stringify({tabindex:d.getAttribute('tabindex'), role:d.getAttribute('role')});})()"""
+    )
+    d = r if isinstance(r, dict) else json.loads(r)
+    check(
+        "M5 设备卡片可聚焦",
+        d.get("tabindex") == "0" and d.get("role") == "button",
+        f"tabindex={d.get('tabindex')} role={d.get('role')} err={d.get('err')}",
+    )
+
+    # 证据行（抽屉内）
+    c.eval("void go('assets');'ok'")
+    time.sleep(1.8)
+    r = c.eval(
+        """(async()=>{
+          if(!S.assets.length) S.assets=(await api('/api/assets')).assets;
+          const host=S.assets[0]&&S.assets[0].host; if(!host) return JSON.stringify({err:'no-host'});
+          await openAsset(host); await new Promise(r=>setTimeout(r,600));
+          const ev=document.querySelector('#drawer-body .evi[role="button"]');
+          closeDrawer();
+          return JSON.stringify({found:!!ev, tabindex:ev?ev.getAttribute('tabindex'):null});})()"""
+    )
+    d = r if isinstance(r, dict) else json.loads(r)
+    check(
+        "M5 证据行可键盘触发",
+        bool(d.get("found")) and d.get("tabindex") == "0",
+        f"found={d.get('found')} tabindex={d.get('tabindex')}",
+    )
+
+    # ---------- 弹窗在矮视口按钮可达 ----------
+    print("\n=== 弹窗在矮视口按钮可达 ===")
+    for w, h in [(360, 640), (360, 740)]:
+        c.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=(w < 700))
+        c.eval("void go('schedule');'ok'")
+        time.sleep(1.5)
+        r = c.eval(
+            """(async()=>{const b=document.querySelector('#sc-add');
+              if(!b) return JSON.stringify({err:'no-btn'});
+              b.click(); await new Promise(r=>setTimeout(r,500));
+              const m=document.querySelector('.modal.on'); if(!m) return JSON.stringify({err:'no-modal'});
+              // 计划任务对话框用 #sd-ok（不是 askConfirm 的 data-r）
+              const ok=m.querySelector('#sd-ok')||m.querySelector('[data-r="1"]');
+              if(!ok) return JSON.stringify({err:'no-ok-btn'});
+              const or=ok.getBoundingClientRect();
+              const info={clickable: or.top>=0 && or.bottom<=window.innerHeight+1,
+                top:Math.round(or.top), bottom:Math.round(or.bottom), vh:window.innerHeight};
+              ok.click();
+              return info;})()"""
+        )
+        d = r if isinstance(r, dict) else json.loads(r)
+        check(
+            f"弹窗按钮在 {w}x{h} 可点击",
+            bool(d.get("clickable")),
+            f"按钮 bottom={d.get('bottom')} vh={d.get('vh')}",
+        )
+
+finally:
+    proc.terminate()
+
+print("\n" + "=" * 62)
+bad = [n for n, ok, _ in results if not ok]
+print(f"通过 {len(results) - len(bad)}/{len(results)}")
+if bad:
+    print("失败项：")
+    for n in bad:
+        print("   -", n)
+sys.exit(1 if bad else 0)

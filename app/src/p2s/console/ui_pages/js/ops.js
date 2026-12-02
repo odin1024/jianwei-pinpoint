@@ -123,6 +123,8 @@ async function loadSchedule(c){
       v=Math.max(0,v-1); el.dataset.count=v; el.textContent=mmss(v);
     });
   },1000);
+  // 离开本页时停掉这个定时器（否则进出 N 次就有 N 个 1s 定时器同时存活）
+  onPageLeave(()=>{ if(window._p2sSchedTimer){ clearInterval(window._p2sSchedTimer); window._p2sSchedTimer=null } });
 
   c.querySelectorAll('tr[data-id]').forEach(tr=>{
     const id=tr.dataset.id;
@@ -139,8 +141,10 @@ async function loadSchedule(c){
             await api('/api/schedules/'+id,{method:'PATCH',body:{enabled:!cur.enabled}});
             toast(cur.enabled?'已停用':'已启用','ok');
           }else if(act==='del'){
+            // 参数名要与 askConfirm 一致（body / okText / danger）；
+            // 之前误传 message/confirm，弹窗正文是空的、按钮也不是危险色。
             const ok=await askConfirm({title:'删除计划',
-              message:'删除后不会再自动扫描，已产生的历史记录不受影响。',confirm:'删除'});
+              body:'删除后不会再自动扫描，已产生的历史记录不受影响。',okText:'删除',danger:true});
             if(!ok){ b.disabled=false; return }
             await api('/api/schedules/'+id,{method:'DELETE'});
             toast('已删除','ok');
@@ -194,7 +198,10 @@ function scheduleDialog(item, done){
     <div class="mfoot"><button class="btn" id="sd-cancel">取消</button>
       <button class="btn primary" id="sd-ok">保存</button></div>`;
   bg.appendChild(box); document.body.appendChild(bg);
-  const close=()=>bg.remove();
+  const close=()=>{document.removeEventListener('keydown',onKey);bg.remove()};
+  // Esc 关闭（与统一确认弹窗一致）
+  const onKey=e=>{ if(e.key==='Escape') close() };
+  document.addEventListener('keydown',onKey);
   bg.onclick=e=>{ if(e.target===bg) close() };
   $('#sd-cancel').onclick=close;
   $('#sd-ok').onclick=async()=>{
@@ -272,7 +279,10 @@ async function hardenDialog(host){
 
   document.body.append(bg, box);
   requestAnimationFrame(()=>{bg.classList.add('on');box.classList.add('on')});
-  const done=()=>{bg.remove();box.remove()};
+  const done=()=>{document.removeEventListener('keydown',onKey);bg.remove();box.remove()};
+  // Esc 关闭（与统一确认弹窗、计划任务对话框一致）
+  const onKey=e=>{ if(e.key==='Escape') done() };
+  document.addEventListener('keydown',onKey);
   bg.onclick=done;
   box.querySelector('[data-close]').onclick=done;
 

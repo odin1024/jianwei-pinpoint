@@ -1,4 +1,7 @@
 async function openAsset(host){
+  // 先记住"谁触发了抽屉"：openAsset 里 await api() 之后焦点可能已经丢失，
+  // 到那时再取 document.activeElement 只会拿到 BODY，关闭抽屉后无法还原焦点。
+  const opener=document.activeElement;
   let x=S.assets.find(y=>y.host===host);
   if(!x){S.assets=(await api('/api/assets')).assets;x=S.assets.find(y=>y.host===host)}
   if(!x){toast('未找到资产','err');return}
@@ -46,7 +49,9 @@ async function openAsset(host){
           onclick="copyText(${(x.evidence||[]).map(e=>jss(e)).join(',')},'已复制全部证据')">${ico('copy','s12')}复制全部</button>`:''}
       </div>
       ${(x.evidence||[]).map(e=>`<div class="evi" title="点击复制这一条" style="cursor:pointer"
-        onclick="copyText(${jss(e)},'已复制')">${esc(e)}</div>`).join('')||'<div class="muted" style="font-size:12px">无</div>'}</div>
+        role="button" tabindex="0"
+        onclick="copyText(${jss(e)},'已复制')"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();copyText(${jss(e)},'已复制')}">${esc(e)}</div>`).join('')||'<div class="muted" style="font-size:12px">无</div>'}</div>
     ${(x.errors||[]).length?`<div class="sect"><div class="sect-t">错误</div>
       ${(x.errors||[]).map(e=>`<div class="evi" style="border-left-color:var(--danger-border)">${esc(e)}</div>`).join('')}</div>`:''}`;
   $('#drawer-foot').innerHTML=`
@@ -54,8 +59,11 @@ async function openAsset(host){
     <button class="btn danger" onclick="delAsset(${jss(x.host)})">${ico('trash','s12')}移出台账</button>
     <div class="sp"></div><button class="btn primary" onclick="closeDrawer()">关闭</button>`;
   $('#drawer').classList.add('on');$('#drawer-bg').classList.add('on');
+  // 焦点移进抽屉 + Tab 循环（抽屉是 dialog，不是普通侧栏）
+  if(typeof openDrawerFocus==='function') openDrawerFocus(opener);
 }
-function closeDrawer(){$('#drawer').classList.remove('on');$('#drawer-bg').classList.remove('on')}
+function closeDrawer(){$('#drawer').classList.remove('on');$('#drawer-bg').classList.remove('on');
+  if(typeof closeDrawerFocus==='function') closeDrawerFocus()}
 $('#drawer-close').onclick=closeDrawer;$('#drawer-bg').onclick=closeDrawer;
 async function rescan(host){
   try{

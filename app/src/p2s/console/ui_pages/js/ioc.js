@@ -22,10 +22,15 @@ async function loadIoc(c){
       ${Object.entries(r.hashes).map(([h,d])=>`<div class="evi"><b>${esc(d)}</b><br><span class="muted">${esc(h)}</span></div>`).join('')}
     </div></div>
   </div>`;
+  // 本地过滤（进入本页才起定时器，离开时停）
+  iocBindFilter();
 }
 
-/* IOC 本地过滤：数据量小，纯前端匹配，不发请求 */
-(function(){
+/* IOC 本地过滤：数据量小，纯前端匹配，不发请求。
+   过滤框是动态插入的，所以用事件委托 + 轮询找它。
+   之前的实现是**模块加载时**起一个永久 setInterval(900ms)，整个会话都在跑；
+   现在改成进入本页时起、离开本页时停（onPageLeave），不再空耗 CPU。 */
+function iocBindFilter(){
   function bind(){
     var inp=document.getElementById('ioc-filter');
     if(!inp||inp.dataset.bound) return;
@@ -39,5 +44,6 @@ async function loadIoc(c){
     };
   }
   document.addEventListener('click',function(){setTimeout(bind,60)},true);
-  setInterval(bind,900);
-})();
+  var t=setInterval(bind,900);
+  onPageLeave(()=>clearInterval(t));
+}

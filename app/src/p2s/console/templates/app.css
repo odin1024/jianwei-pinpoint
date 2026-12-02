@@ -85,10 +85,18 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
 
 .main{flex:1;margin-left:var(--sidebar);min-width:0;display:flex;flex-direction:column}
 .topbar{height:var(--topbar);position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;
-  padding:0 20px;background:var(--surface);border-bottom:1px solid var(--border)}
-.topbar h1{font-size:15px;font-weight:620;letter-spacing:-.1px}
-.topbar .sub{font-size:11.5px;color:var(--text-3);margin-top:1px}
-.topbar .sp{flex:1}
+  padding:0 20px;background:var(--surface);border-bottom:1px solid var(--border);
+  /* flex 行里子项默认 min-width:auto，长标题/副标题会把整行撑出容器，
+     表现为文档多出 2~10px 的横向滚动宽度（实测 768px 下 scrollWidth=770）。
+     标题块可收缩 + 省略号，标题再长也不溢出。 */
+  min-width:0}
+.topbar h1{font-size:15px;font-weight:620;letter-spacing:-.1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .sub{font-size:11.5px;color:var(--text-3);margin-top:1px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 标题块：可收缩，长文本在内部省略 */
+.topbar > div:first-of-type{min-width:0;overflow:hidden}
+.topbar .sp{flex:1;min-width:0}
 .content{padding:20px;max-width:1500px;width:100%}
 
 /* ---- 通用 ---- */
@@ -180,9 +188,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .row>.f190{flex:0 0 170px}
 .check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);cursor:pointer}
 .check input{width:auto;margin:0}
-.seg{display:inline-flex;border:1px solid var(--border-2);border-radius:var(--r);overflow:hidden;background:var(--surface)}
+/* 分段控件：一组互斥的筛选按钮。
+   关键：窄屏下**必须可横向滚动**，不能靠 overflow:hidden 裁掉后面的按钮。
+   之前 .seg 同时是 overflow:hidden + flex-wrap:nowrap + flex:0 0 auto，
+   于是在 360px 下最后一个「日志分析」按钮被裁在容器外（right=445 > 360），
+   父容器也滚不动 —— 该筛选方式**永久不可点**。 */
+.seg{display:inline-flex;border:1px solid var(--border-2);border-radius:var(--r);
+  background:var(--surface);max-width:100%;overflow-x:auto;overflow-y:hidden;
+  scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .seg button{border:none;background:none;padding:5px 11px;font-size:12px;color:var(--text-2);cursor:pointer;
-  border-right:1px solid var(--border);transition:.12s}
+  border-right:1px solid var(--border);transition:.12s;white-space:nowrap;flex:0 0 auto}
 .seg button:last-child{border-right:none}
 .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
 .hint{font-size:11.5px;color:var(--text-3);line-height:1.6}
@@ -238,18 +253,41 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
   .grid[style*="1fr 1fr"]{grid-template-columns:1fr!important}
   .dev-grid{grid-template-columns:1fr}
   .page-head{flex-wrap:wrap}
+  /* 移动端侧栏遮罩：侧栏弹出时压暗背景，点空白处关闭。
+     之前没有遮罩，用户既看不到被盖住的内容，也没法点空白关掉侧栏。 */
+  .sidebar-scrim{position:fixed;inset:0;background:rgba(16,20,26,.38);z-index:39;
+    opacity:0;pointer-events:none;transition:.2s;display:none}
+  .sidebar-scrim.on{display:block;opacity:1;pointer-events:auto}
+  /* 触屏可点区域不小于 44px（iOS 建议值） */
+  .icon-btn{width:40px;height:40px}
+  .top-actions .btn,.top-actions .icon-btn{height:40px;width:40px}
+  .btn.sm{padding:8px 12px;font-size:12px}
+  .seg button{padding:9px 13px}
+  .row > .check input{height:20px;width:20px}
+  /* 复选框变大后整体右移一点，避免贴边 */
+  .check{align-items:center}
 }
 
 /* ---- 统一确认弹窗（替代浏览器原生 confirm：样式一致、可键盘操作）---- */
 .modal-bg{position:fixed;inset:0;background:rgba(16,20,26,.38);z-index:80;display:none}
 .modal-bg.on{display:block}
-.modal{position:fixed;left:50%;top:22%;transform:translateX(-50%);width:min(430px,92vw);
+/* 弹窗必须**始终完整可见**：
+   之前是 top:22% + 无高度上限 + 内容不滚动，于是矮视口（如 360×640 的手机、
+   或笔记本分屏）下弹窗底部（保存/取消按钮）会溢出到视口外 ——
+   实测 360×640 时 footer 在 689~742px，按钮完全点不到，用户既不能保存也不能取消。
+   现在改成：整窗居中 + 高度不超过视口 + 正文可滚动 + footer 固定在底部。 */
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(430px,92vw);
+  max-height:calc(100dvh - 32px);
+  display:none;flex-direction:column;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
-  box-shadow:0 18px 48px rgba(16,20,26,.18);z-index:81;display:none}
-.modal.on{display:block}
-.modal h3{margin:0;padding:16px 18px 4px;font-size:14px;font-weight:650}
-.modal .mbody{padding:0 18px 14px;color:var(--text-2);font-size:12.5px;line-height:1.7}
-.modal .mfoot{display:flex;gap:8px;justify-content:flex-end;padding:11px 18px;
+  box-shadow:0 18px 48px rgba(16,20,26,.18);z-index:81}
+.modal.on{display:flex}
+.modal h3{margin:0;padding:16px 18px 4px;font-size:14px;font-weight:650;flex:0 0 auto}
+/* 正文超出时自己滚，标题与按钮始终留在可视区内 */
+.modal .mbody{padding:0 18px 14px;color:var(--text-2);font-size:12.5px;line-height:1.7;
+  overflow-y:auto;flex:1 1 auto;min-height:0}
+.modal .mfoot{display:flex;gap:8px;justify-content:flex-end;padding:11px 18px;flex:0 0 auto;
   border-top:1px solid var(--border);background:var(--surface-2);border-radius:0 0 var(--r-lg) var(--r-lg)}
 
 
@@ -403,7 +441,13 @@ svg circle.seg:hover,svg circle[data-seg]:hover{opacity:.88;filter:brightness(1.
 .jstat span{font-size:11.5px;color:var(--text-3)}
 .jstat.ok b{color:var(--ok)} .jstat.crit b{color:var(--danger)}
 /* ---- 顶栏操作区：成组、等高、有分隔线 ---- */
-.top-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+/* 顶栏右侧操作区。
+   flex:0 0 auto 表示"不收缩"，窄屏下操作区放不下就会把顶栏撑出容器
+   （实测 360px 时 top-actions 宽 231px、可用仅 215px → 顶栏 scrollWidth=362）。
+   改为可收缩 + 内部可横向滚动，图标按钮永远点得到。 */
+.top-actions{display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.top-actions::-webkit-scrollbar{display:none}
 .top-actions .btn,.top-actions .icon-btn{height:30px}
 .top-actions .btn{padding:0 12px;gap:6px}
 .top-actions .icon-btn{width:30px;padding:0}
@@ -420,9 +464,11 @@ svg circle.seg:hover,svg circle[data-seg]:hover{opacity:.88;filter:brightness(1.
   #a-table th:nth-child(11),#a-table td:nth-child(11),
   #a-table th:nth-child(12),#a-table td:nth-child(12),
   #a-table th:nth-child(13),#a-table td:nth-child(13){display:none}
-  /* 窄屏下让整个工具栏换行，但分段控件自身不换行（否则会被挤成竖排） */
+  /* 窄屏下让整个工具栏换行；分段控件自身不换行（否则会被挤成竖排），
+     但**允许横向滚动** —— 基线 .seg 已设 overflow-x:auto，这里只需保证
+     它不被压缩到 0，并且能在自己的盒子里滑。 */
   .card-h{flex-wrap:wrap;row-gap:8px}
-  .seg{flex-wrap:nowrap;flex:0 0 auto}
+  .seg{flex-wrap:nowrap;flex:0 1 auto;min-width:0}
   /* 单元格不折行，长文本用省略号，保持行高一致 */
   #a-table th,#a-table td{white-space:nowrap}
   #a-table td:nth-child(3),#a-table td:nth-child(4){
@@ -502,9 +548,14 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
 .drawer-bg{position:fixed;inset:0;background:rgba(16,20,26,.42);z-index:60;opacity:0;pointer-events:none;transition:.2s}
 .drawer-bg.on{opacity:1;pointer-events:auto}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(540px,94vw);z-index:61;background:var(--surface);
-  transform:translateX(101%);transition:.24s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column;
-  border-left:1px solid var(--border)}
-.drawer.on{transform:none}
+  transform:translateX(100%);transition:.24s cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column;
+  border-left:1px solid var(--border);
+  /* 关闭时抽屉停在视口右侧外。translateX(100%)（而不是 101%）让它刚好贴住右缘，
+     不越界 —— 否则文档会多出几像素的横向滚动宽度
+     （实测 768px 下 scrollWidth=770 > clientWidth=768），页面能被横向拖动一点点。
+     visibility 延迟 .24s 切换，保证滑出动画不会突然消失。 */
+  visibility:hidden;transition:.24s cubic-bezier(.4,0,.2,1),visibility 0s linear .24s}
+.drawer.on{transform:none;visibility:visible;transition:.24s cubic-bezier(.4,0,.2,1),visibility 0s}
 .drawer-h{padding:13px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
 .drawer-h h3{font-size:14px;font-weight:620}
 .drawer-b{padding:14px 16px;overflow-y:auto;flex:1}

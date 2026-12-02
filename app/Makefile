@@ -84,6 +84,10 @@ verify-ui:
 	$(PY) scripts/check_api_consistency.py
 	@echo "=== 布局与弹窗 ==="
 	$(PY) scripts/check_page_layout.py
+	@echo "=== 响应式与可达性（6 视口 × 16 页 + 登录页）==="
+	$(PY) scripts/check_responsive.py
+	@echo "=== 交互与可达性（弹窗/抽屉/键盘/定时器）==="
+	$(PY) scripts/check_ui_interaction.py
 	@echo "=== 全站 16 页审计 ==="
 	$(PY) scripts/audit_pages.py
 	@echo "=== 控制台验收 ==="

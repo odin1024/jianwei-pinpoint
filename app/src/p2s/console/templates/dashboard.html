@@ -106,6 +106,7 @@
 </div>
 
 <div class="drawer-bg" id="drawer-bg"></div>
+<div class="sidebar-scrim" id="sidebar-scrim"></div>
 <aside class="drawer" id="drawer">
   <div class="drawer-h"><h3 id="drawer-title">详情</h3><div class="sp"></div>
     <button class="icon-btn" id="drawer-close" aria-label="关闭详情面板"><svg class="i"><use href="#i-x"/></svg></button></div>
@@ -145,28 +146,82 @@ const api=async(u,o={})=>{
   if(r.status===401){location.href='/login';throw new Error('未登录或会话已过期')}
   if(!r.ok){let m=r.statusText;try{m=(await r.json()).detail||m}catch(e){}throw new Error(m)}
   return r.json()};
-/* 公共确认弹窗：返回 Promise<boolean>，支持 Esc 取消、键盘可达 */
+/* 公共确认弹窗：返回 Promise<boolean>，支持 Esc 取消、键盘可达
+   参数名兼容：body / message、okText / confirm 都能用。
+   （此前只认 body/okText，调用方传 message/confirm 时弹窗正文会是空的，
+     而且按钮不会用危险色 —— 这种"传错 key 就静默降级"很难发现，
+     所以这里两种写法都接受，并在都不给时至少显示一句默认说明。） */
 function askConfirm(opts={}){
+  const bodyText=opts.body||opts.message||'此操作不可撤销，确定继续？';
+  const okLabel=opts.okText||opts.confirm||'确定';
+  const isDanger=opts.danger!==undefined?opts.danger:(opts.confirm?'danger':false);
   return new Promise(resolve=>{
     const bg=document.createElement('div'); bg.className='modal-bg';
     const box=document.createElement('div'); box.className='modal';
     box.setAttribute('role','dialog');
-    box.innerHTML=`<h3>${esc(opts.title||'请确认')}</h3>
-      <div class="mbody">${esc(opts.body||'')}</div>
+    box.setAttribute('aria-modal','true');
+    const titleId='m-t-'+Math.random().toString(36).slice(2,8);
+    box.setAttribute('aria-labelledby',titleId);
+    box.innerHTML=`<h3 id="${titleId}">${esc(opts.title||'请确认')}</h3>
+      <div class="mbody">${esc(bodyText)}</div>
       <div class="mfoot">
         <button class="btn" data-r="0">取消</button>
-        <button class="btn ${opts.danger?'danger':'primary'}" data-r="1">${esc(opts.okText||'确定')}</button>
+        <button class="btn ${isDanger?'danger':'primary'}" data-r="1">${esc(okLabel)}</button>
       </div>`;
     document.body.append(bg,box);
+    // 焦点陷阱：Tab 在弹窗内循环，不会跑到背景页面去
+    const focusables=()=>[...box.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+      .filter(el=>!el.disabled&&el.offsetParent!==null);
+    const prevFocus=document.activeElement;
     requestAnimationFrame(()=>{bg.classList.add('on');box.classList.add('on');
-      box.querySelector('[data-r="1"]').focus()});
-    const done=v=>{document.removeEventListener('keydown',onKey);bg.remove();box.remove();resolve(v)};
-    const onKey=e=>{if(e.key==='Escape')done(false)};
+      const f=focusables(); if(f.length) f[f.length-1].focus()});
+    const done=v=>{document.removeEventListener('keydown',onKey);bg.remove();box.remove();
+      // 关闭后把焦点还给触发它的元素
+      if(prevFocus&&prevFocus.focus) try{prevFocus.focus()}catch(_){}
+      resolve(v)};
+    const onKey=e=>{
+      if(e.key==='Escape'){done(false);return}
+      if(e.key!=='Tab') return;
+      const f=focusables(); if(!f.length) return;
+      const first=f[0], last=f[f.length-1];
+      if(e.shiftKey && document.activeElement===first){e.preventDefault();last.focus()}
+      else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus()}
+    };
     document.addEventListener('keydown',onKey);
     bg.onclick=()=>done(false);
     box.querySelector('[data-r="0"]').onclick=()=>done(false);
     box.querySelector('[data-r="1"]').onclick=()=>done(true);
   });
+}
+/* 抽屉也当作对话框：加 role/aria-modal，打开时把焦点移进抽屉，关闭时还原 */
+function openDrawerFocus(opener){
+  const d=$('#drawer'); if(!d) return;
+  // opener 由调用方在**打开前**捕获（await 之后焦点可能已丢）
+  const prev=(opener && opener.focus) ? opener : document.activeElement;
+  d.setAttribute('role','dialog');
+  d.setAttribute('aria-modal','true');
+  d.setAttribute('aria-labelledby','drawer-title');
+  const f=[...d.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+    .filter(el=>!el.disabled&&el.offsetParent!==null);
+  if(f.length) f[0].focus();
+  // 抽屉内 Tab 循环，不跑到背景
+  const onKey=e=>{
+    if(e.key!=='Tab') return;
+    const list=[...d.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+      .filter(el=>!el.disabled&&el.offsetParent!==null);
+    if(!list.length) return;
+    const first=list[0], last=list[list.length-1];
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+  };
+  d.addEventListener('keydown',onKey);
+  d._restoreFocus=prev;
+}
+function closeDrawerFocus(){
+  const d=$('#drawer'); if(!d) return;
+  const prev=d._restoreFocus;
+  if(prev&&prev.focus) try{prev.focus()}catch(_){}
+  d._restoreFocus=null;
 }
 /* 带「撤销」的提示：用于可逆的删除操作 */
 function toastAction(msg, actionText, onAction){
@@ -316,11 +371,26 @@ function setBusy(btn,on,label){
   }
 }
 
+/* ---- 页面级资源清理 ----
+   页面里起的后台定时器（轮询）必须在**离开页面时**停掉。
+   之前只在页面自己的 load 函数开头清一次，于是「进入→离开」后定时器仍在跑：
+   进出 4 次就有 4 个 1s 定时器同时存活（实测 base=0→1→1→4）——
+   白白耗 CPU，还会在后台继续打接口。
+
+   用法：页面里调 ``onPageLeave(()=>clearInterval(t))``，切页时自动执行。 */
+let _pageCleanups=[];
+function onPageLeave(fn){ if(typeof fn==='function') _pageCleanups.push(fn); }
+function runPageCleanups(){
+  const list=_pageCleanups; _pageCleanups=[];
+  for(const fn of list){ try{fn()}catch(e){} }
+}
 async function go(tab){
   const p=PAGES[tab]; if(!p) return;
   // 切页时收起所有浮层：否则告警弹层/抽屉会盖在新页面上，看起来像“卡住了”
   try{ if(typeof closeAlerts==='function') closeAlerts();
        if(typeof closeDrawer==='function') closeDrawer(); }catch(e){}
+  // 离开上一个页面：停掉它的轮询定时器
+  runPageCleanups();
   const seq=++_goSeq;
   $('#pg-title').textContent=p.t; $('#pg-sub').textContent=p.s;
   $$('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.tab===tab));
@@ -337,8 +407,17 @@ async function go(tab){
 $$('.nav a').forEach(a=>a.onclick=e=>{e.preventDefault();location.hash=a.dataset.tab});
 $('#btn-refresh').onclick=()=>go(location.hash.slice(1)||'overview');
 $('#btn-logout').onclick=async()=>{try{await api('/api/logout',{method:'POST'})}catch(e){}location.href='/login'};
-$('#btn-menu').onclick=()=>$('.sidebar').classList.toggle('open');
-$$('.nav a').forEach(a=>a.addEventListener('click',()=>$('.sidebar').classList.remove('open')));
+/* 移动端侧栏：开/关，并同步遮罩（点遮罩关闭） */
+function toggleSidebar(force){
+  const sb=$('.sidebar'), sc=$('#sidebar-scrim');
+  if(!sb) return;
+  const open= force!==undefined ? force : !sb.classList.contains('open');
+  sb.classList.toggle('open', open);
+  if(sc) sc.classList.toggle('on', open);
+}
+$('#btn-menu').onclick=()=>toggleSidebar();
+$('#sidebar-scrim').onclick=()=>toggleSidebar(false);
+$$('.nav a').forEach(a=>a.addEventListener('click',()=>toggleSidebar(false)));
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();$('.sidebar').classList.toggle('mini')}
   if(e.key==='Escape')closeDrawer();

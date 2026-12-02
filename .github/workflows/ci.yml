@@ -282,6 +282,25 @@ jobs:
         env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
         run: python scripts/check_page_layout.py
 
+      - name: 响应式与可达性（6 视口 × 16 页 + 登录页）
+        # 为什么单独一道：
+        #   之前所有 UI 门禁都在 1600px 单宽度下跑，且从不访问 /login。
+        #   于是这些真实缺陷全部漏网：登录页窄屏横向溢出、报告中心筛选器
+        #   最后一个按钮被裁成永久不可点、弹窗在 360×640 下保存按钮够不着。
+        #   这里用 320/360/414/768/1200/1440 六个视口扫全部页面，
+        #   并额外遍历 overflow:hidden 的元素断言其内容仍可达
+        #   （.seg 那类"内部裁切"用 scrollWidth 指标是查不出来的）。
+        env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
+        run: python scripts/check_responsive.py
+
+      - name: 交互与可达性（弹窗/抽屉/键盘/定时器）
+        # 响应式门禁管"能不能看"，这一道管"能不能用"：
+        #   弹窗在矮视口按钮是否够得着、删除是否有二次确认、
+        #   弹窗/抽屉有没有焦点陷阱、键盘能不能触发、
+        #   页面轮询定时器会不会越积越多。
+        env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
+        run: python scripts/check_ui_interaction.py
+
       - name: 全站 16 页审计
         env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
         run: python scripts/audit_pages.py

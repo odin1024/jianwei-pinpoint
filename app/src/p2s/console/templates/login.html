@@ -29,7 +29,7 @@
   .brand > *{position:relative;z-index:1}
   /* 超宽屏把内容收在 600px 内，避免文字被拉散、留白失衡 */
   .brand-in{width:100%;max-width:600px;display:flex;flex-direction:column;
-    justify-content:space-between;gap:clamp(24px,5vh,64px);flex:1}
+    justify-content:space-between;gap:clamp(24px,5vh,64px);flex:1;min-height:0}
   .logo-row{display:flex;align-items:center;gap:12px}
   .mark{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
     background:linear-gradient(160deg,#2f6bff,#1d4ed8);
@@ -37,7 +37,11 @@
   .logo-row b{font-size:15px;letter-spacing:.2px;font-weight:620}
   .logo-row span{display:block;font-size:11.5px;color:rgba(255,255,255,.55);letter-spacing:.4px;margin-top:1px}
 
-  .hero h1{margin:0 0 14px;font-size:34px;line-height:1.28;letter-spacing:-.6px;font-weight:660}
+  /* 标题不要被固定行高裁掉：窄屏下 h1 会折成两行，
+     若用固定高度 + overflow:hidden，第二行会被切掉半截（实测 360px 下裁 12px）。 */
+  .hero{min-height:0;overflow:visible}
+  .hero h1{margin:0 0 14px;font-size:34px;line-height:1.28;letter-spacing:-.6px;font-weight:660;
+    overflow-wrap:break-word}
   .hero h1 em{font-style:normal;color:#7fb0ff}
   .hero p{margin:0;color:rgba(255,255,255,.62);font-size:13.5px;line-height:1.85;max-width:30em}
   .rule{height:1px;background:var(--line);margin:26px 0 22px;max-width:340px}
@@ -64,10 +68,16 @@
 
   /* ---------- 右：表单 ---------- */
   .panel{display:grid;place-items:center;padding:44px 32px;position:relative;
-    background:linear-gradient(180deg,#fbfcfe 0%,#f2f5fa 62%,#eef2f7 100%)}
+    background:linear-gradient(180deg,#fbfcfe 0%,#f2f5fa 62%,#eef2f7 100%);
+    overflow:hidden}
   .panel::before{content:"";position:absolute;inset:0;pointer-events:none;
     background:radial-gradient(720px 420px at 82% 4%,rgba(29,78,216,.06),transparent 70%)}
-  .panel::after{content:"";position:absolute;width:520px;height:520px;border-radius:50%;
+  /* 装饰圆环：必须锚定到右下角并允许被裁掉。
+     之前只有 width:520px、没有 left/right，定位退化成"静态位置"，
+     于是圆环右缘落到面板外 —— 实测窄屏下 320px 溢出 100px、
+     360px 溢出 80px（用户会看到页面能左右拖）。 */
+  .panel::after{content:"";position:absolute;right:-80px;bottom:-120px;
+    width:520px;height:520px;border-radius:50%;
     background:radial-gradient(circle,rgba(29,78,216,.10),rgba(29,78,216,0) 62%);
     filter:blur(6px);pointer-events:none}
   .card{position:relative;z-index:1;width:min(392px,100%);background:#fff;border:1px solid var(--border);
@@ -90,10 +100,20 @@
   button:hover{background:var(--accent-h);box-shadow:0 2px 4px rgba(16,24,40,.08),0 10px 22px -8px rgba(29,78,216,.55)}
   button:active{transform:translateY(.5px)}
   .err{color:#b42318;font-size:12.5px;min-height:17px;margin-top:11px;line-height:1.5}
+  .err:empty{margin-top:0}
   .foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--border);
     color:var(--text-3);font-size:11.5px;line-height:1.72}
   .foot code{font-family:ui-monospace,Consolas,monospace;font-size:11px;
     background:#f1f4f8;border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--text-2)}
+
+  /* 加载态：登录页是自包含的（不引 app.css），必须自己定义 spinner，
+     否则"验证中"那个圆圈没有任何样式 —— 不转、不可见。 */
+  .spinner{display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:7px;
+    border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;
+    animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  button[disabled]{opacity:.78;cursor:progress}
+  @media (prefers-reduced-motion:reduce){ .spinner{animation:none} }
 
   .panel-foot{position:absolute;bottom:20px;right:26px;font-size:11.5px;
     color:var(--text-3);letter-spacing:.2px;z-index:1}
@@ -115,7 +135,10 @@
     body{grid-template-columns:1fr;grid-template-rows:auto 1fr;
       height:auto;min-height:100vh;min-height:100dvh;overflow:auto}
     .panel-foot{position:static;margin-top:18px;text-align:center}
-    .brand{padding:32px 28px 26px;min-height:auto}
+    /* 窄屏：品牌区改为**按内容自适应高度**（不再由 flex 分配），
+       否则 h1 折行后高度算不准，会被 overflow:hidden 裁掉。 */
+    .brand{padding:32px 28px 26px;min-height:auto;overflow:visible}
+    .brand-in{flex:none;justify-content:flex-start;gap:18px}
     .hero h1{font-size:25px}
     .rule,.feats{display:none}
     .brand-foot{display:none}
@@ -123,7 +146,17 @@
     .card{padding:26px 22px 22px}
     .hero h1{font-size:23px} .hero p{font-size:12.5px}
   }
-  @media (max-width:420px){ .brand-in{gap:16px} .logo-row b{font-size:14px} }
+  @media (max-width:420px){
+    .brand-in{gap:14px} .logo-row b{font-size:14px}
+    .hero h1{font-size:21px;line-height:1.32}
+    .brand{padding:26px 20px 22px}
+    .panel{padding:20px 14px 32px}
+    .card{padding:22px 18px 20px}
+    /* 触屏可点区域不小于 44px */
+    input{padding:12px 13px;font-size:16px}   /* 16px 可避免 iOS 聚焦时自动放大 */
+    button{padding:13px;font-size:15px}
+    .foot{font-size:11px}
+  }
   /* 键盘可达性：焦点轮廓与鼠标态区分 */
   input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -160,41 +193,62 @@
 </div></section>
 
 <section class="panel">
-  <form class="card" id="f" autocomplete="on">
+  <form class="card" id="f" autocomplete="on" novalidate>
     <h2>登录控制台</h2>
     <p class="lead">请使用管理员账号继续</p>
 
     <div class="field">
       <label for="user">用户名</label>
-      <input id="user" type="text" autocomplete="username" value="admin" autofocus>
+      <input id="user" name="username" type="text" autocomplete="username"
+             autocapitalize="off" autocorrect="off" spellcheck="false"
+             value="__P2S_USER__" autofocus>
     </div>
     <div class="field">
       <label for="pwd">密码</label>
-      <input id="pwd" type="password" autocomplete="current-password" placeholder="••••••••">
+      <input id="pwd" name="password" type="password" autocomplete="current-password"
+             placeholder="请输入控制台口令">
     </div>
 
-    <button type="submit">进入控制台</button>
-    <div class="err" id="err"></div>
-    <div class="foot">默认账号 <code>admin</code>；生产部署请通过
-      <code>P2S_ADMIN_USER</code> / <code>P2S_ADMIN_PASSWORD</code> 修改。</div>
+    <button type="submit" id="btn">进入控制台</button>
+    <div class="err" id="err" role="alert" aria-live="polite"></div>
+    <div class="foot">当前账号 <code>__P2S_USER__</code>；__P2S_PW_HINT__。<br>
+      想固定口令：在项目根建 <code>.env</code> 写入
+      <code>P2S_CONSOLE_PASSWORD=你的口令</code>（该文件不会提交到版本库）。</div>
   </form>
   <div class="panel-foot">内网单机部署 · 数据不出域 · v__P2S_VERSION__</div>
 </section>
 
 <script>
-const user=document.getElementById('user'),pwd=document.getElementById('pwd'),err=document.getElementById('err');
-const btn=document.querySelector('#f button[type=submit]');
+const user=document.getElementById('user'),pwd=document.getElementById('pwd'),
+      err=document.getElementById('err'),btn=document.getElementById('btn');
+const BTN_TEXT='进入控制台';
 document.getElementById('f').onsubmit=async e=>{
-  e.preventDefault(); err.textContent='';
+  e.preventDefault();
+  err.textContent='';
+  // 空口令直接给明确提示，别让用户白等一次 401
+  if(!pwd.value){ err.textContent='请输入口令'; pwd.focus(); return; }
   btn.disabled=true; btn.innerHTML='<span class="spinner"></span>验证中';
   try{
     const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({username:user.value.trim(),password:pwd.value})});
     if(r.ok){location.href='/';return}
-    const d=await r.json().catch(()=>({})); err.textContent=d.detail||'用户名或密码错误';
-    btn.disabled=false; btn.innerHTML='进入控制台';
-  }catch(ex){err.textContent='无法连接控制台'}
-  (pwd.value?pwd:user).select();
+    let d={};
+    try{ d=await r.json() }catch(_){}
+    // 429 = 触发了登录限流（连续错误太多），提示要等，不要让用户反复试
+    if(r.status===429){
+      err.textContent=d.detail||'尝试过于频繁，请稍后再试';
+    }else if(r.status===401){
+      err.textContent=d.detail||'用户名或口令错误';
+    }else{
+      err.textContent=d.detail||('登录失败（HTTP '+r.status+'）');
+    }
+  }catch(ex){
+    err.textContent='无法连接控制台，请确认服务已启动';
+  }finally{
+    // 无论成功失败都要恢复按钮 —— 之前 catch 分支没恢复，卡在"验证中"无法重试
+    btn.disabled=false; btn.innerHTML=BTN_TEXT;
+  }
+  (pwd.value?pwd:user).select(); pwd.focus();
 };
 </script>
 </body></html>
