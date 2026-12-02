@@ -249,7 +249,8 @@ async function loadAssets(c){
       <td class="num muted" style="font-size:var(--fs-xs)">${fmtTime(x.last_checked)}</td>
       <td class="num muted" style="font-size:var(--fs-xs)">${((x.confidence||0)*100).toFixed(0)}%</td>
       <td><span class="editable" contenteditable="true" data-k="group" data-h="${esc(x.host)}">${esc(x.group||'未分组')}</span></td>
-      <td><span class="editable" contenteditable="true" data-k="owner" data-h="${esc(x.host)}">${esc(x.owner||'')}</span></td>
+      <td><span class="editable" contenteditable="true" data-k="owner" data-h="${esc(x.host)}"
+        data-empty="1">${x.owner?esc(x.owner):'<span class="muted">未指派</span>'}</span></td>
       <td style="text-align:right">
         <div class="act-row">
         <button class="btn sm icon-btn" title="查看详情"
@@ -262,11 +263,17 @@ async function loadAssets(c){
       ||'<tr><td colspan="13">'+emptyState('list','没有匹配的资产','换个筛选条件或清空搜索关键字试试')+'</td></tr>';
     $$('#a-body .editable').forEach(el=>{
       el.onblur=async()=>{
-        const host=el.dataset.h,k=el.dataset.k,v=el.textContent.trim();
+        const host=el.dataset.h,k=el.dataset.k;
+        let v=el.textContent.trim();
+        // 空占位（"未指派"）不能当成真实值保存 —— 否则一次失焦就把占位文字写进台账。
+        // data-empty=1 且用户没真正动过（touched 未置位）时，视为"没填"。
+        if(el.dataset.empty==='1'&&el.dataset.touched!=='1') v='';
         const orig=a.find(y=>y.host===host); if(!orig||orig[k]===v) return;
         try{await api('/api/assets',{method:'PATCH',body:{host,[k]:v}});orig[k]=v;toast('已保存','ok')}
         catch(err){el.textContent=orig[k]||'';toast('保存失败: '+err.message,'err')}
       };
+      // 用户真的动手编辑过，占位文字就不再是"没填"的意思了
+      el.oninput=()=>{el.dataset.touched='1'};
     });
   };
   $$('#a-filter button').forEach(b=>b.onclick=()=>{$$('#a-filter button').forEach(x=>x.classList.remove('on'));

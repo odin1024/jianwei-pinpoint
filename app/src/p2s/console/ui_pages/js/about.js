@@ -8,76 +8,111 @@ async function loadAbout(c){
   }
   const sc=a.scope||{}, rt=a.runtime||{}, ru=a.rules||{}, da=a.data||{};
   const mk=a.patch_markers||{};
+  const cves=sc.cves||[];
 
   c.innerHTML=`
   <div class="page-head"><div><h2>关于</h2>
-    <p>${esc(a.tagline||'')} · 版本 ${esc(a.version)}</p></div></div>
-
-  <div class="grid kpis" style="--kpi-cols:5">
-    <div class="kpi hero"><div class="k">${ico('shield','s12')}当前版本</div>
-      <div class="v num" style="font-size:var(--fs-l)">${esc(a.version)}</div>
-      <div class="d">${esc(rt.python||'')} · ${esc((rt.platform||'').slice(0,32))}</div></div>
-    <div class="kpi quiet"><div class="k">${ico('file','s12')}加固规则</div>
-      <div class="v num">${ru.total||0}</div>
-      <div class="d">${ru.auto||0} 条可自动执行 · ${ru.categories||0} 个分类</div></div>
-    <div class="kpi quiet"><div class="k">${ico('list','s12')}已纳管资产</div>
-      <div class="v num">${da.assets||0}</div><div class="d">扫描记录 ${da.scans||0} 份</div></div>
-    <div class="kpi quiet"><div class="k">${ico('alert','s12')}覆盖 CVE</div>
-      <div class="v num">${(sc.cves||[]).length}</div>
-      <div class="d">${esc((sc.cves||[]).join(' / '))}</div></div>
-  </div>
+    <p>${esc(a.product||'见微 Pinpoint')} · ${esc(a.tagline||'')}</p></div></div>
 
   <div class="card">
-    <div class="card-h"><h3>能力</h3><div class="sp"></div>
-      <span class="muted" style="font-size:var(--fs-xs)">每一段都可追溯到具体实现</span></div>
-    <div class="tbl-wrap"><table>
-      <thead><tr><th style="width:90px">环节</th><th>实现</th></tr></thead>
-      <tbody>${(a.capabilities||[]).map(x=>`<tr>
-        <td><b>${esc(x.k)}</b></td><td class="muted">${esc(x.v)}</td></tr>`).join('')}</tbody>
-    </table></div>
+    <div class="card-b" style="padding:16px 18px">
+      <div class="about-lead">
+        本工具回答一个问题：<b>内网里哪些 PHP 运行时真的暴露在 CVE-2026-109618 / 109619 之下，
+        哪些只是"看起来像"。</b>
+        <br>它不替你下结论，而是把结论的<b>依据</b>摊开：版本号是声明、标记是证据，
+        证据不足时降级为"未知"而不是"安全"。
+      </div>
+    </div>
+  </div>
+
+  <div class="grid kpis" style="--kpi-cols:6">
+    <div class="kpi hero"><div class="k">${ico('shield','s12')}当前版本</div>
+      <div class="v num">${esc(a.version)}</div>
+      <div class="d">${esc(rt.python||'')} · ${esc((rt.platform||'').slice(0,30))}</div></div>
+    <div class="kpi quiet"><div class="k">${ico('file','s12')}加固规则</div>
+      <div class="v num">${ru.total||0}</div>
+      <div class="d">${ru.auto||0} 条可自动执行</div></div>
+    <div class="kpi quiet"><div class="k">${ico('list','s12')}已纳管资产</div>
+      <div class="v num">${da.assets||0}</div>
+      <div class="d">历史扫描 ${da.scans||0} 次</div></div>
+    <div class="kpi quiet kpi-text"><div class="k">${ico('target','s12')}覆盖漏洞</div>
+      <div class="v mono">${cves.map(x=>esc(x.replace('CVE-',''))).join('<br>')}</div>
+      <div class="d">${cves.length} 个 CVE</div></div>
+    <div class="kpi quiet"><div class="k">${ico('check','s12')}判定基线</div>
+      <div class="v num">${Object.keys(sc.fixed_releases||{}).length}</div>
+      <div class="d">条 PHP 分支有修复版本</div></div>
   </div>
 
   <div class="card" style="margin-top:14px">
-    <div class="card-h"><h3>补丁标记库</h3><div class="sp"></div>
-      <span class="muted" style="font-size:var(--fs-xs)">
-        ${mk.all_branches_distinguishable
-          ? '实测 ' + esc(mk.verified_on || '') + ' · 三分支全部可区分'
-          : '⚠ 存在不可区分的标记'}</span></div>
+    <div class="card-h"><h3>能力链路</h3><div class="sp"></div>
+      <span class="muted" style="font-size:var(--fs-xs)">五段闭环 · 每一段都能追溯到具体实现</span></div>
     <div class="card-b">
-      <div style="font-size:var(--fs-xs);color:var(--text-2);line-height:1.9">
-        判定「是否已打补丁」靠二进制标记与运行时探针，<b>不只看版本号</b> ——
-        版本号是声明，标记是证据。来源：官方镜像配对提取
-        （${(mk.branches||[]).map(x=>`${esc(x.unpatched)} vs ${esc(x.patched)}`).join(' · ')}）。
-      </div>
-      <div style="margin-top:8px;display:flex;gap:16px;flex-wrap:wrap;font-size:var(--fs-xs)">
-        <span>二进制标记 <b>${mk.binary_markers||0}</b> 条</span>
-        <span>运行时探针 <b>${mk.runtime_probes||0}</b> 条</span>
-        <span>覆盖分支 <b>${(mk.branches||[]).length}</b> 个</span>
+      <div class="flow">
+        ${(a.capabilities||[]).map((x,i)=>`<div class="flow-step">
+          <div class="flow-n">${i+1}</div>
+          <div class="flow-k">${esc(x.k)}</div>
+          <div class="flow-v">${esc(x.v)}</div>
+        </div>`).join('')}
       </div>
     </div>
   </div>
 
   <div class="row" style="margin-top:14px;align-items:stretch">
-    <div class="card" style="flex:1 1 320px">
-      <div class="card-h"><h3>覆盖范围</h3></div>
+    <div class="card" style="flex:1 1 340px">
+      <div class="card-h"><h3>判定依据</h3><div class="sp"></div>
+        ${mk.all_branches_distinguishable
+          ? tag('ok','三分支可区分')
+          : tag('warn','存在不可区分标记')}</div>
       <div class="card-b">
-        <div class="kv">
-          <dt>修复基线</dt><dd class="mono">
-            ${Object.entries(sc.fixed_releases||{}).map(([k,v])=>`${esc(k)} → <b>${esc(v)}</b>`).join(' · ')}
-          </dd>
-          <dt>加固层次</dt><dd>${(sc.layers||[]).map(x=>tag('mute',x)).join(' ')}</dd>
+        <div class="hint" style="line-height:1.85;color:var(--text-2)">
+          判断「是否已打补丁」靠<b>二进制标记</b>与<b>运行时探针</b>，<b>不只看版本号</b> ——
+          版本号是声明，标记才是证据。
+          ${mk.verified_on?`来源：官方镜像配对提取（实测 ${esc(mk.verified_on)}）。`:''}
+        </div>
+        <div class="kv" style="margin-top:12px">
+          <dt>二进制标记</dt><dd><b>${mk.binary_markers||0}</b> 条</dd>
+          <dt>运行时探针</dt><dd><b>${mk.runtime_probes||0}</b> 条</dd>
+          <dt>覆盖分支</dt><dd><b>${(mk.branches||[]).length}</b> 个
+            <span class="muted" style="font-size:var(--fs-xs)">（${(mk.branches||[]).map(x=>esc(x.branch||'')).filter(Boolean).join(' / ')||'—'}）</span></dd>
+          <dt>配对样本</dt><dd class="mono" style="font-size:var(--fs-xs)">
+            ${(mk.branches||[]).map(x=>esc(x.unpatched)+' vs '+esc(x.patched)).join(' · ')||'-'}</dd>
+        </div>
+        <div class="hint" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);line-height:1.75">
+          <b>冲突降级为「未知」</b>：当版本号、二进制标记、changelog 三者互相矛盾时，
+          本工具不猜 —— 直接标为待确认，并把冲突原因写进判定说明。
+          这也是「待确认」存在的意义：<b>证据不足时宁可说不确定，也不说安全。</b>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="flex:1 1 340px">
+      <div class="card-h"><h3>修复基线与覆盖</h3></div>
+      <div class="card-b">
+        <div class="hint" style="line-height:1.8;color:var(--text-2);margin-bottom:10px">
+          每条 PHP 分支对应一个含漏洞修复的最小版本；资产版本<b>低于</b>基线即判为暴露。
+        </div>
+        <div class="base-list">
+          ${Object.entries(sc.fixed_releases||{}).map(([k,v])=>`<div class="base-row">
+            <span class="base-k mono">${esc(k)}</span>
+            <span class="base-arrow">→</span>
+            <span class="base-v mono">${esc(v)}</span>
+          </div>`).join('')}
+        </div>
+        <div class="kv" style="margin-top:12px">
+          <dt>加固层次</dt><dd>${(sc.layers||[]).map(x=>tag('mute',x)).join(' ')}
+            <span class="muted" style="font-size:var(--fs-xs)">（${(sc.layers||[]).length} 层，从 php.ini 到 K8s）</span></dd>
           <dt>数据目录</dt><dd class="mono" style="font-size:var(--fs-xs)">${esc(da.dir||'')}</dd>
         </div>
       </div>
     </div>
-    <div class="card" style="flex:1 1 320px">
-      <div class="card-h"><h3>使用边界</h3><div class="sp"></div>
-        ${tag('warn','请勿忽略')}</div>
-      <div class="card-b">
-        <ul style="margin:0 0 0 16px;padding:0;line-height:1.9;font-size:var(--fs-xs);color:var(--text-2)">
-          ${(a.boundaries||[]).map(x=>`<li>${esc(x)}</li>`).join('')}
-        </ul>
-      </div>
+  </div>
+
+  <div class="card" style="margin-top:14px;border-left:2px solid var(--warn-border)">
+    <div class="card-h"><h3>使用边界</h3><div class="sp"></div>
+      ${tag('warn','请勿忽略')}</div>
+    <div class="card-b">
+      <ul class="boundary">
+        ${(a.boundaries||[]).map(x=>`<li>${esc(x)}</li>`).join('')}
+      </ul>
     </div>
   </div>`;
 }

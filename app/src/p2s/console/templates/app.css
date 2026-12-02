@@ -71,17 +71,22 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
 .app{display:flex;min-height:100vh}
 .sidebar{width:var(--sidebar);flex:0 0 var(--sidebar);position:fixed;inset:0 auto 0 0;z-index:40;
   background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column}
-.brand{height:var(--topbar);padding:0 16px;border-bottom:1px solid var(--border);
+/* 品牌区：标题 + 副标题两行，所以高度比顶栏略高一点（56 → 62），
+   让副标题能完整显示而不被裁掉。 */
+.brand{height:auto;min-height:var(--topbar);padding:9px 14px;border-bottom:1px solid var(--border);
   display:flex;align-items:center;gap:9px}
 .brand-mark{width:30px;height:30px;border-radius:8px;background:var(--accent);color:#fff;
   display:grid;place-items:center;flex:0 0 30px;line-height:0}
-.brand-txt{min-width:0;overflow:hidden}
+.brand-txt{min-width:0;overflow:hidden;flex:1}
 /* 品牌名是标识元素，不是内容元素：保持紧凑、不换行。
-   放大到 --fs-l(16px) 后会折行（"…与加\n固"），所以这里单独用 --fs-s。 */
+   副标题「PHP2Shell暴露面评估系统」是 13 个汉字 + 8 个拉丁字符，
+   11px 下约需 150px；侧栏 208px 减去图标 30px + 间距 9px + 内距 32px
+   只剩 137px，必然被截断 —— 所以副标题用 --fs-2xs 之外再收紧字距，
+   并且允许它**换行到两行**（brand 高度允许），而不是省略号截断。 */
 .brand-txt b{display:block;font-size:var(--fs-s);font-weight:650;line-height:1.25;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
-.brand-txt span{display:block;font-size:var(--fs-2xs);color:var(--text-3);letter-spacing:.2px;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand-txt span{display:block;font-size:var(--fs-2xs);color:var(--text-3);letter-spacing:0;
+  line-height:1.35;overflow:hidden}
 .nav{padding:10px 8px;flex:1;overflow-y:auto}
 /* 分组标题：纯中文，uppercase 无效 —— 去掉，只保留字重与字距 */
 .nav-group{padding:14px 8px 6px;font-size:var(--fs-2xs);font-weight:600;color:var(--text-3);letter-spacing:.4px}
@@ -178,6 +183,10 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
 .kpi .k{font-size:var(--fs-xs);color:var(--text-3);font-weight:500;letter-spacing:.01em;display:flex;align-items:center;gap:5px;line-height:1.2}
 .kpi .v{font-size:var(--fs-xl);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:3px;line-height:1.15}
 .kpi .v.danger{color:var(--danger)} .kpi .v.ok{color:var(--ok)} .kpi .v.warn{color:var(--warn)}
+/* 文字型 KPI（装的是 CVE 编号 / 风险等级这类文字，不是数字）：
+   字号比数字卡小一号才排得下（两个 CVE 编号要竖排两行），
+   所以它不参与"同页 KPI 字号一致"的比较。 */
+.kpi.kpi-text .v{font-size:var(--fs-s);line-height:1.45;font-weight:600}
 /* 说明文字：允许换行但不撑破卡片 */
 .kpi .d{font-size:var(--fs-xs);color:var(--text-3);margin-top:2px;line-height:1.45}
 .tag{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:3px;font-size:var(--fs-xs);
@@ -229,6 +238,12 @@ th.sortable:hover{color:var(--text)}
 .empty > b{display:inline;color:var(--text-2);font-size:var(--fs-l);font-weight:600;margin-right:8px}
 .empty p{max-width:none;margin:6px 0 0;line-height:1.7;color:var(--text-3)}
 pre{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r);padding:11px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--fs-xs)}
+/* .mono：标识符 / 版本号 / 路径 / 哈希 —— 用等宽字体。
+   之前全仓用了 60 多处 .mono，但它**根本没定义**，于是回落到正文字体：
+   等宽文本该有的"竖向对齐、便于逐字符比对"的优点全没了，
+   看起来跟旁边的中文说明是一套字。 */
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-variant-numeric:tabular-nums;letter-spacing:-.1px}
 .field{margin-bottom:10px}
 .field label{display:block;font-size:var(--fs-xs);font-weight:560;color:var(--text-2);margin-bottom:4px}
 input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--border-2);border-radius:var(--r);
@@ -256,6 +271,34 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .hint b{color:var(--text-2)}
 .kv{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;font-size:var(--fs-s)}
 .kv dt{color:var(--text-3)} .kv dd{font-weight:480;word-break:break-word}
+
+/* ---- 关于页 ---- */
+/* 定位陈述：把"这工具解决什么问题"放在最前面，
+   比直接甩一张能力表更容易让人明白边界在哪。 */
+.about-lead{font-size:var(--fs-s);color:var(--text-2);line-height:1.95}
+.about-lead b{color:var(--text);font-weight:600}
+/* 能力链路：把"发现→判定→加固→取证→监控"画成一条有编号的流程，
+   比一张两列表格更能看出这是**闭环**而不是五个并列功能。 */
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.flow-step{position:relative;padding:11px 12px 11px 13px;background:var(--surface-2);
+  border:1px solid var(--border);border-radius:var(--r);border-left:2px solid var(--accent-border)}
+.flow-n{position:absolute;top:9px;right:10px;font-size:var(--fs-2xs);font-weight:700;
+  color:var(--text-3);font-variant-numeric:tabular-nums}
+.flow-k{font-size:var(--fs-s);font-weight:620;color:var(--text);margin-bottom:3px}
+.flow-v{font-size:var(--fs-xs);color:var(--text-2);line-height:1.65;padding-right:16px}
+/* 修复基线：每个分支一行，"8.2 → 8.2.35" 这种映射一眼能扫完，
+   比挤在一行用 · 连接更易读。 */
+.base-list{display:flex;flex-direction:column;gap:5px}
+.base-row{display:flex;align-items:baseline;gap:8px;font-size:var(--fs-s);
+  padding:5px 9px;background:var(--surface-2);border-radius:var(--r);border:1px solid var(--border)}
+.base-k{color:var(--text-3);font-weight:600;min-width:26px}
+.base-arrow{color:var(--text-3);font-size:var(--fs-xs)}
+.base-v{color:var(--text);font-weight:640}
+/* 使用边界：这是"请勿忽略"的内容，用警示色左边框 + 更松的行距，
+   让它在视觉上就比其它卡片更"重"。 */
+.boundary{margin:0;padding-left:18px;font-size:var(--fs-s);color:var(--text-2);line-height:1.95}
+.boundary li{margin-bottom:5px}
+.boundary li:last-child{margin-bottom:0}
 .evi{background:var(--surface-2);border:1px solid var(--border);border-left:2px solid var(--accent-border);
   border-radius:0 var(--r) var(--r) 0;padding:6px 10px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:5px;}
 .fixbox{background:var(--ok-soft);border:1px solid var(--ok-border);border-radius:var(--r);padding:10px 12px;font-size:var(--fs-s)}

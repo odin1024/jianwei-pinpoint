@@ -13,6 +13,8 @@
     ④ CSS 里不得出现"同规则内重复属性"或"括号不配平的声明"
     ⑤ 表头不得用 text-transform:uppercase（对中文无效，只让英文变 shouting）
     ⑥ 页面文字对比度 ≥ 4.5:1（WCAG AA）
+    ⑦ 页面不得残留 markdown 粗体标记（**）—— 规则库文案是按 markdown 写的，
+       页面按纯文本渲染会把星号原样显示出来，看着像渲染失败
 """
 
 from __future__ import annotations
@@ -76,14 +78,46 @@ FONT_PROBE = r"""
 })()
 """
 
+#: 页面上是否残留 markdown 粗体标记
+#: 规则库 / 整改建议的文案是按 markdown 写的（**不等于修复** 这类强调），
+#: 页面按纯文本渲染就会把星号原样显示出来 —— 界面上出现 "**" 很像渲染失败。
+MD_PROBE = r"""
+(() => {
+  const root = document.querySelector('#content');
+  const out = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walk.nextNode())) {
+    const t = n.nodeValue || '';
+    // 只认成对的 **：单个 * 可能是用户数据里的乘号或通配符
+    // （例如 User-Agent 模式 "php2shell-scan/*"），不是 markdown 残留。
+    if (/\*\*[^*\n]{1,200}\*\*/.test(t)) {
+      out.push({
+        text: t.trim().slice(0, 80),
+        parent: (n.parentElement.tagName + '.' +
+          (n.parentElement.className || '').toString().split(' ')[0]).slice(0, 40),
+      });
+    }
+  }
+  return JSON.stringify(out);
+})()
+"""
+
 #: KPI 数值字号
+#: 有些卡片的 .v 装的是**文字**而不是数字（如「总体风险 CRITICAL」、
+#: 「覆盖漏洞 2026-109618」），这类卡片用小一号字排版是合理的，
+#: 不该和纯数字卡片放在一起比。靠 class 区分：文字型加 .kpi-text。
 KPI_PROBE = r"""
 (() => {
   const out = [];
   document.querySelectorAll('.kpi').forEach(k => {
     const v = k.querySelector('.v');
     if (!v) return;
-    out.push({ size: getComputedStyle(v).fontSize, cls: k.className });
+    out.push({
+      size: getComputedStyle(v).fontSize,
+      cls: k.className,
+      isText: k.classList.contains('kpi-text'),
+    });
   });
   return JSON.stringify(out);
 })()
@@ -271,9 +305,14 @@ def main() -> int:
             # ② KPI 数值字号必须一致
             # 例外：.kpi.primary（主指标，独占一行、用更大字号做强调）与
             # .kpi.hero（中性强调卡）**刻意**与普通卡不同 —— 这正是
-            # 「用空间做强调而不是混排字号」的设计。普通卡之间必须一致。
+            # 「用空间做强调而不是混排字号」的设计。
+            # .kpi-text 装的是文字（如 CVE 编号）而非数字，单独排版，不参与比较。
             kpis = json.loads(c.ev(KPI_PROBE))
-            plain = [k for k in kpis if "primary" not in k["cls"] and "hero" not in k["cls"]]
+            plain = [
+                k
+                for k in kpis
+                if "primary" not in k["cls"] and "hero" not in k["cls"] and not k.get("isText")
+            ]
             if len(plain) > 1:
                 sizes = {k["size"] for k in plain}
                 if len(sizes) > 1:
@@ -292,6 +331,10 @@ def main() -> int:
             for s in json.loads(c.ev(CONTRAST_PROBE)):
                 if s["ratio"] < 4.5:
                     fails.append(f"{tab}: {s['sel']} 对比度 {s['ratio']}:1 < 4.5（WCAG AA）")
+
+            # ⑦ 页面上不得残留 markdown 粗体标记
+            for m in json.loads(c.ev(MD_PROBE)):
+                fails.append(f"{tab}: 残留 markdown 粗体标记 ** —— {m['parent']} 「{m['text']}」")
 
         # ① 字号档数与相邻差
         merged: set[str] = set()

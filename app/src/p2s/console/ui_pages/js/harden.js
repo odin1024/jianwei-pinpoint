@@ -90,11 +90,11 @@ async function loadHarden(c){
     $('#rl-body').innerHTML=list.slice(0,80).map(r=>`<tr>
       <td class="mono" style="font-size:var(--fs-xs)">${esc(r.id)}</td>
       <td class="muted" style="font-size:var(--fs-xs)">${esc(r.category)}</td>
-      <td class="mono" style="font-size:var(--fs-xs)">${esc(r.key)}</td>
+      <td class="mono" style="font-size:var(--fs-xs);white-space:nowrap">${esc(r.key)}</td>
       <td class="mono" style="font-size:var(--fs-xs)">${esc(r.recommended||'-')}</td>
       <td>${tag(RISK[r.risk]||'mute', {critical:'严重',high:'高危',medium:'中危',low:'低危'}[r.risk]||r.risk)}</td>
       <td>${r.auto?tag('ok','自动'):tag('mute','人工')}</td>
-      <td class="muted" style="font-size:var(--fs-xs)">${esc((r.why||'').slice(0,60))}</td>
+      <td class="muted" style="font-size:var(--fs-xs)">${escb(clip(r.why||'',60))}</td>
     </tr>`).join('')
       ||`<tr><td colspan="7">${emptyState('filter','没有匹配的规则','换个分类或关键字')}</td></tr>`;
     if(list.length>80)

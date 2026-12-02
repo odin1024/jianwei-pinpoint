@@ -68,6 +68,14 @@ class TestTypeScale:
 
 
 class TestCssHygiene:
+    def test_mono_class_is_defined(self, css):
+        """.mono 被全仓用了 60 多处（标识符 / 版本号 / 路径 / 哈希），
+        但之前**根本没有定义** —— 于是回落到正文字体，
+        等宽文本该有的竖向对齐与逐字符比对能力全没了。"""
+        assert re.search(r"\.mono\s*\{[^}]*font-family:[^}]*monospace", css), (
+            ".mono 没有定义等宽字体（标识符/版本号/路径会跟中文正文一个字体）"
+        )
+
     def test_no_duplicate_property_in_rule(self, css):
         """同一规则内重复写同一个属性 —— 后写的会覆盖前面的，
         看起来能跑，但一旦有人"清理"就会静默改外观。"""
@@ -182,3 +190,67 @@ class TestPhpPageCopy:
         """页面上直接写 **粗体** 会原样显示星号。"""
         text = (JS_DIR / "php.js").read_text(encoding="utf-8")
         assert "**" not in text.replace("**/*", ""), "php.js 里残留了 markdown 星号"
+
+
+class TestMarkdownBold:
+    """规则库 / 整改建议的文案是按 markdown 写的（**不等于修复** 这类强调）。
+
+    页面按纯文本渲染时，星号会原样显示出来 —— 界面上出现 "**" 很像渲染失败。
+    所以：① 提供 escb() 渲染成 <b>；② 凡是渲染规则库文案的地方都要用 escb；
+    ③ 门禁 check_visual.py 会扫所有页面，残留即失败。
+    """
+
+    def test_escb_helper_defined(self):
+        html = DASHBOARD.read_text(encoding="utf-8")
+        assert "const escb=" in html, "缺少 escb（转义 + 渲染 **粗体**）"
+
+    def test_escb_escapes_before_replacing(self):
+        """顺序很重要：先转义再替换标签，反过来会把标签转义掉。"""
+        html = DASHBOARD.read_text(encoding="utf-8")
+        idx = html.index("const escb=")
+        body = html[idx : idx + 400]
+        esc_at = body.find("esc(")
+        bold_at = body.find(r"\*\*")
+        assert esc_at != -1 and bold_at != -1
+        assert esc_at < bold_at, "escb 必须先转义再替换 —— 顺序反了会渲染不出粗体"
+
+    def test_rulebook_text_uses_escb(self):
+        """渲染规则库文案的位置必须用 escb 而不是 esc。"""
+        targets = {
+            "rules.js": "x.description",
+            "harden.js": "r.why",
+            "ops.js": "a.why",
+            "drawer.js": "x.remediation",
+        }
+        for fname, needle in targets.items():
+            text = (JS_DIR / fname).read_text(encoding="utf-8")
+            hit = [
+                line for line in text.splitlines() if needle in line and ("esc(" in line or "escb(" in line)
+            ]
+            assert hit, f"{fname} 里找不到渲染 {needle} 的地方"
+            assert any("escb(" in line for line in hit), (
+                f"{fname} 渲染 {needle} 用的是 esc()，markdown 星号会原样显示"
+            )
+
+    def test_boundaries_have_no_markdown(self):
+        """后端返回的边界文案是纯文本，不该带 markdown —— 那里没有渲染器。"""
+        from p2s.console.app import api_about
+
+        data = api_about()
+        for b in data.get("boundaries", []):
+            assert "**" not in b, f"边界文案带 markdown，但后端不渲染它：{b}"
+
+    def test_rulebook_data_uses_markdown(self):
+        """反向确认：规则库文案确实带 markdown —— 说明 escb 是必要的。"""
+        from p2s.core import rulebook
+
+        st = rulebook.stats()
+        cats = list(st.get("by_category", {}))
+        assert cats, "规则库统计里没有分类"
+        rows = []
+        for c in cats:
+            rows.extend(rulebook.by_category(c))
+        assert rows, "规则库读不到任何规则"
+        md = [r for r in rows if "**" in str(getattr(r, "why", ""))]
+        assert md, "规则库文案里没有 markdown 了 —— escb 可以退化成 esc"
+        assert len(md) >= 2, "带 markdown 的规则太少，可能取样范围不对"

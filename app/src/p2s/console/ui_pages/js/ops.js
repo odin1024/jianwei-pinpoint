@@ -237,11 +237,11 @@ async function hardenDialog(host){
   const rows=(plan.actions||[]).map(a=>`<div class="hd-item">
       <div class="hd-k"><code>${esc(a.key)}</code>
         <span class="hd-v">${esc(a.from)} → ${esc(a.value)}</span></div>
-      <div class="hd-why">${esc(a.why||'')}</div>
+      <div class="hd-why">${escb(a.why||'')}</div>
     </div>`).join('');
 
   const drift=(plan.drift||[]).map(d=>`<li><code>${esc(d.key)}</code>
-      期望 ${esc(d.expected)}，实际 ${esc(d.actual)} —— ${esc(d.note)}</li>`).join('');
+      期望 ${esc(d.expected)}，实际 ${esc(d.actual)} —— ${escb(d.note)}</li>`).join('');
 
   const pool=(plan.pool_overrides||[]).length?`<div class="hint" style="margin:8px 0;border-color:var(--warn-border);background:var(--warn-soft)">
        <b>注意：${plan.pool_overrides.length} 处 FPM pool 级配置会盖过 php.ini</b>

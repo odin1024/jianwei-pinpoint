@@ -2,7 +2,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>见微 Pinpoint · PHP2Shell 暴露面核查与加固</title>
+<title>见微 Pinpoint · PHP2Shell暴露面评估系统</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIj48cmVjdCB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHJ4PSI3IiBmaWxsPSIjMWQ0ZWQ4Ii8+PGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCwwKSIgY29sb3I9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMi4xIj48cGF0aCBkPSJNNCAxMS41VjYuNUEyLjUgMi41IDAgMCAxIDYuNSA0aDUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIuMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PHBhdGggZD0iTTI4IDExLjVWNi41QTIuNSAyLjUgMCAwIDAgMjUuNSA0aC01IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyLjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik00IDIwLjV2NUEyLjUgMi41IDAgMCAwIDYuNSAyOGg1IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyLjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0yOCAyMC41djVBMi41IDIuNSAwIDAgMSAyNS41IDI4aC01IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyLjMiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjE2IiBjeT0iMTYiIHI9IjMuNiIgZmlsbD0iY3VycmVudENvbG9yIi8+PC9nPjwvc3ZnPg==">
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="见微 Pinpoint —— 企业内网 PHP 暴露面发现与合规评估工具">
@@ -54,7 +54,7 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark"><svg width="26" height="26" viewBox="0 0 32 32" fill="none"><path d="M4 11.5V6.5A2.5 2.5 0 0 1 6.5 4h5" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="2.2" stroke-linecap="round"/><path d="M28 11.5V6.5A2.5 2.5 0 0 0 25.5 4h-5" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="2.2" stroke-linecap="round"/><path d="M4 20.5v5A2.5 2.5 0 0 0 6.5 28h5" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="2.2" stroke-linecap="round"/><path d="M28 20.5v5A2.5 2.5 0 0 1 25.5 28h-5" fill="none" stroke="currentColor" stroke-opacity=".55" stroke-width="2.2" stroke-linecap="round"/><circle cx="11" cy="11" r="1.5" fill="currentColor" fill-opacity=".38"/><circle cx="21" cy="11" r="1.5" fill="currentColor" fill-opacity=".38"/><circle cx="11" cy="21" r="1.5" fill="currentColor" fill-opacity=".38"/><circle cx="21" cy="21" r="1.5" fill="currentColor" fill-opacity=".38"/><circle cx="16" cy="16" r="6.2" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.1"/><circle cx="16" cy="16" r="3.1" fill="currentColor"/></svg></div>
-      <div class="brand-txt"><b>见微 Pinpoint</b><span>PHP2Shell 暴露面核查与加固</span></div>
+      <div class="brand-txt"><b>见微 Pinpoint</b><span>PHP2Shell暴露面评估系统</span></div>
     </div>
     <nav class="nav">
       <div class="nav-group">核查</div>
@@ -123,6 +123,21 @@
 <script>/* ==================== 基础 ==================== */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* escb：转义 + 渲染 **粗体**。
+   规则库与整改建议里的文案是按 markdown 写的（**不等于修复** 这类强调），
+   页面按纯文本渲染就会把星号原样显示出来 —— 界面上出现 "**" 很像渲染失败。
+   顺序很重要：**先转义再替换**，绝不能反过来（先替换会被转义掉标签）。
+   只认成对的 **…**；落单的星号原样保留（可能是用户数据里的乘号）。 */
+const escb=s=>esc(s).replace(/\*\*([^*\n]{1,200})\*\*/g,'<b>$1</b>');
+/* clip：按长度截断，但**不把 markdown 粗体切成半个**。
+   之前 harden 页用 slice(0,60) 截断规则说明，正好切在 ** 之间，
+   页面上就出现"……**（后半段没了）"，看起来像渲染坏了。
+   做法：先按长度切，若末尾有落单的 **，把它补齐闭合。 */
+const clip=(s,n)=>{let t=String(s??'');if(t.length<=n)return t;
+  t=t.slice(0,n);
+  const open=(t.match(/\*\*/g)||[]).length;
+  if(open%2===1) t=t.replace(/\*\*?$/,'')+'**';
+  return t;};
 const ico=(n,cls='')=>`<svg class="i ${cls}"><use href="#i-${n}"/></svg>`;
 /* 相对时间：台账/报告里直接显示 ISO 串很难读，统一转成「3 分钟前」。
    规则（之前是"30 天内相对、30 天外绝对"，但同一列里混着

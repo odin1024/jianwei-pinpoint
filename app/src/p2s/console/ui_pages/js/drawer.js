@@ -36,7 +36,7 @@ async function openAsset(host){
     ${(x.remediation||[]).length?`<div class="sect"><div class="sect-t">处置建议</div>
       <div class="fixbox ${x.exposure==='exposed'?'warn':''}">
         <b>${x.exposure==='exposed'?'需立即处置':'说明'}</b>
-        <ul>${(x.remediation||[]).map(r=>`<li>${esc(r)}</li>`).join('')}</ul></div></div>`:''}
+        <ul>${(x.remediation||[]).map(r=>`<li>${escb(r)}</li>`).join('')}</ul></div></div>`:''}
     ${svc.length?`<div class="sect"><div class="sect-t">服务明细</div>
       <div class="tbl-wrap"><table><thead><tr><th>端口</th><th>协议</th><th>状态</th><th>Server</th><th>标题 / 证书</th></tr></thead>
       <tbody>${svc.map(s=>`<tr><td class="num">${s.port}</td><td style="font-size:var(--fs-xs)">${esc(s.proto||'-')}</td>

@@ -173,7 +173,7 @@ def api_about() -> dict:
     return {
         "patch_markers": patchmarkers.summary(),
         "product": "见微 Pinpoint",
-        "tagline": "PHP2Shell 暴露面核查与加固",
+        "tagline": "PHP2Shell暴露面评估系统",
         "version": __version__,
         "runtime": {
             "python": _pf.python_version(),
@@ -197,7 +197,7 @@ def api_about() -> dict:
         "boundaries": [
             "平台不主动扫描任何外部地址，只扫描你填写的内网目标",
             "平台不直连业务主机执行命令：加固以「包」交付，由你在目标机执行",
-            "配置加固是风险缓解，**不等于修复**；唯一完整修复是升级到修复版本",
+            "配置加固是风险缓解，不等于修复；唯一完整修复是升级到修复版本",
             "存储态写入成功 ≠ 运行时生效：必须重启服务并用 phpinfo / 业务请求确认",
         ],
     }

@@ -14,10 +14,10 @@ async function loadRules(c){
         <td class="mono">${esc(x.id)}</td>
         <td class="h" style="font-size:var(--fs-s)">${esc(x.name)}</td>
         <td>${tag((RISK[x.severity]||['mute',x.severity])[0],x.severity)}</td>
-        <td class="muted" style="font-size:var(--fs-xs)">${esc(x.dimension)}</td>
-        <td><code>${esc(x.requires)}</code></td>
-        <td style="font-size:var(--fs-xs)">${(x.cves||[]).map(c=>tag('mute',c)).join(' ')}</td>
-        <td class="muted" style="font-size:var(--fs-xs)">${esc(x.description)}</td></tr>`).join('')}</tbody></table></div>
+        <td class="muted" style="font-size:var(--fs-xs);white-space:nowrap">${esc(x.dimension)}</td>
+        <td style="white-space:nowrap"><code>${esc(x.requires)}</code></td>
+        <td style="font-size:var(--fs-xs);white-space:nowrap">${(x.cves||[]).map(c=>tag('mute',c)).join(' ')}</td>
+        <td class="muted" style="font-size:var(--fs-xs)">${escb(x.description)}</td></tr>`).join('')}</tbody></table></div>
   </div>`;
 }
 async function exportRules(fmt){
