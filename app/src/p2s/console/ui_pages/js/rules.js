@@ -8,16 +8,16 @@ async function loadRules(c){
     <button class="btn" onclick="exportRules('suricata')">${ico('download','s12')}Suricata</button></div>
   <div class="card">
     <div class="card-h"><h3>规则列表</h3><div class="sp"></div>
-      <span class="muted" style="font-size:11.5px">维度：request / response / host / behavior / recon</span></div>
+      <span class="muted" style="font-size:var(--fs-xs)">维度：request / response / host / behavior / recon</span></div>
     <div class="tbl-wrap"><table><thead><tr><th>ID</th><th>名称</th><th>等级</th><th>维度</th><th>需要字段</th><th>涉及 CVE</th><th>说明</th></tr></thead>
       <tbody>${r.rules.map(x=>`<tr>
         <td class="mono">${esc(x.id)}</td>
-        <td class="h" style="font-size:12.5px">${esc(x.name)}</td>
+        <td class="h" style="font-size:var(--fs-s)">${esc(x.name)}</td>
         <td>${tag((RISK[x.severity]||['mute',x.severity])[0],x.severity)}</td>
-        <td class="muted" style="font-size:11.5px">${esc(x.dimension)}</td>
+        <td class="muted" style="font-size:var(--fs-xs)">${esc(x.dimension)}</td>
         <td><code>${esc(x.requires)}</code></td>
-        <td style="font-size:11px">${(x.cves||[]).map(c=>tag('mute',c)).join(' ')}</td>
-        <td class="muted" style="font-size:11.5px">${esc(x.description)}</td></tr>`).join('')}</tbody></table></div>
+        <td style="font-size:var(--fs-xs)">${(x.cves||[]).map(c=>tag('mute',c)).join(' ')}</td>
+        <td class="muted" style="font-size:var(--fs-xs)">${esc(x.description)}</td></tr>`).join('')}</tbody></table></div>
   </div>`;
 }
 async function exportRules(fmt){

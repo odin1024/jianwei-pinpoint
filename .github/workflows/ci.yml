@@ -301,6 +301,15 @@ jobs:
         env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
         run: python scripts/check_ui_interaction.py
 
+      - name: 视觉规范（字号阶梯 / KPI 一致性 / 对齐 / 对比度 / CSS 卫生）
+        # 字号层级是**看不出来**的东西 —— 12 档挤在 10~13.5px 时，
+        # 单元测试、ruff、node --check、HTML 配平全都通过，肉眼只觉得"有点挤"。
+        # 上一轮实测就发现全站 12 档字号、其中 7 档相邻只差 0.5px，
+        # 而令牌注释写着"5 档" —— 实现层早已漂移。这道门禁用 CDP 量计算样式，
+        # 把设计系统的一致性变成硬约束。
+        env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
+        run: python scripts/check_visual.py
+
       - name: 全站 16 页审计
         env: {P2S_ADMIN_PASSWORD: ci-pass, P2S_CONSOLE_PASSWORD: ci-pass}
         run: python scripts/audit_pages.py

@@ -29,17 +29,17 @@ async function loadAgents(c){
   </div>
   <div class="card" style="margin-top:14px">
     <div class="card-h"><h3>尚未接入（${remote.length}）</h3><div class="sp"></div>
-      <span class="muted" style="font-size:11.5px">仅有远程推断，结论未经本地核实</span></div>
+      <span class="muted" style="font-size:var(--fs-xs)">仅有远程推断，结论未经本地核实</span></div>
     <div class="card-b">
       ${remote.length?`<div class="tbl-wrap"><table>
         <thead><tr><th style="width:180px">主机</th><th>设备类型</th><th>厂商</th>
           <th>产品</th><th>最后检测</th><th></th></tr></thead>
         <tbody>${remote.map(a=>`<tr>
           <td class="mono h">${esc(a.host)}</td>
-          <td style="font-size:11.5px">${esc(a.device_label||'-')}</td>
-          <td style="font-size:11.5px">${esc(a.vendor||'-')}</td>
-          <td style="font-size:11.5px">${esc(a.product||'-')}</td>
-          <td class="muted num" style="font-size:11.5px" title="${esc(a.last_checked||'')}">${fmtTime(a.last_checked)}</td>
+          <td style="font-size:var(--fs-xs)">${esc(a.device_label||'-')}</td>
+          <td style="font-size:var(--fs-xs)">${esc(a.vendor||'-')}</td>
+          <td style="font-size:var(--fs-xs)">${esc(a.product||'-')}</td>
+          <td class="muted num" style="font-size:var(--fs-xs)">${fmtTime(a.last_checked)}</td>
           <td style="text-align:right"><button class="btn sm ghost" onclick="openAsset(${jss(a.host)})">详情</button></td>
         </tr>`).join('')}</tbody></table></div>`
         :emptyState('check','全部主机都已接入 Agent','远程推断主机为 0 台')}
@@ -55,7 +55,7 @@ async function loadAgents(c){
         <td class="mono">${esc(a.php_version||'-')}</td>
         <td>${tag((EXP[a.exposure]||['mute','?'])[0],(EXP[a.exposure]||['mute','?'])[1])}</td>
         <td>${issues?tag('warn',issues+' 项'):'<span class="muted">-</span>'}</td>
-        <td class="muted num" style="font-size:11.5px" title="${esc(a.last_checked||'')}">${fmtTime(a.last_checked)}</td>
+        <td class="muted num" style="font-size:var(--fs-xs)">${fmtTime(a.last_checked)}</td>
         <td>${stale?tag('crit','离线'):tag('ok','在线')}</td>
         <td style="text-align:right">
           <button class="btn sm" onclick="openAsset(${jss(a.host)})">详情</button>

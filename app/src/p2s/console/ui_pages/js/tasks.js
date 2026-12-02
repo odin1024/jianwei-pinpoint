@@ -84,17 +84,17 @@ function renderJobs(){
         ${ico(j.state==='done'?'check':j.state==='failed'?'x':j.state==='running'?'play':'stop','s12')}
         <span style="font-weight:560">${esc(j.title||j.kind)}</span>
       </div>
-      <div class="mono muted" style="font-size:11px">${esc(j.id)}</div></td>
-    <td style="font-size:11.5px">${esc(KIND[j.kind]||j.kind)}</td>
+      <div class="mono muted" style="font-size:var(--fs-xs)">${esc(j.id)}</div></td>
+    <td style="font-size:var(--fs-xs)">${esc(KIND[j.kind]||j.kind)}</td>
     <td>${tag((JOBS[j.state]||['mute',j.state])[0],(JOBS[j.state]||['mute',j.state])[1])}</td>
     <td>
       <div class="pbar ${JOB_STYLE[j.state]||''}"><i style="width:${barW(j)}%"></i></div>
-      <div class="muted num" style="font-size:11px">${j.done||0}/${j.total||0}</div></td>
-    <td class="muted num" style="font-size:11.5px" title="${esc(j.finished_at||j.started_at||'')}">${fmtTime(j.finished_at||j.started_at)}</td>
+      <div class="muted num" style="font-size:var(--fs-xs)">${j.done||0}/${j.total||0}</div></td>
+    <td class="muted num" style="font-size:var(--fs-xs)">${fmtTime(j.finished_at||j.started_at)}</td>
     <td style="text-align:right"><button class="btn sm ghost" title="删除" onclick="deleteJob(${jss(j.id)})">${ico('trash','s12')}</button></td>
   </tr>`).join('');
   if(pager) pager.innerHTML=
-    `<span class="muted" style="font-size:11.5px;margin-right:auto">共 ${rows.length} 条`+
+    `<span class="muted" style="font-size:var(--fs-xs);margin-right:auto">共 ${rows.length} 条`+
     (pages>1?`，第 ${taskPage+1}/${pages} 页`:'')+`</span>`+
     `<button class="btn sm ghost" id="t-prev" ${taskPage<=0?'disabled':''}>上一页</button>`+
     `<button class="btn sm ghost" id="t-next" ${taskPage>=pages-1?'disabled':''}>下一页</button>`;
@@ -128,7 +128,7 @@ async function loadAssets(c){
       <div class="field"><label>主机列表（每行一个，支持逗号分隔）</label>
         <textarea id="imp-text" placeholder="192.168.1.229&#10;192.168.1.188&#10;10.0.0.0/28"></textarea></div>
       <div class="row">
-        <div class="f190"><label style="font-size:11.5px;font-weight:560;color:var(--text-2);display:block;margin-bottom:4px">分组</label>
+        <div class="f190"><label style="font-size:var(--fs-xs);font-weight:560;color:var(--text-2);display:block;margin-bottom:4px">分组</label>
           <input id="imp-group" value="default"></div>
         <button class="btn primary" id="imp-run" style="flex:0 0 auto">${ico('play','s12')}导入并扫描</button>
       </div>
@@ -222,7 +222,7 @@ async function loadAssets(c){
     if(page>pageCount-1) page=pageCount-1;
     const shown=rows.slice(page*PAGE,(page+1)*PAGE);
     $('#a-pager').innerHTML=
-      `<span class="muted" style="font-size:11.5px;margin-right:auto">共 ${rows.length} 台`+
+      `<span class="muted" style="font-size:var(--fs-xs);margin-right:auto">共 ${rows.length} 台`+
       (rows.length?`，第 ${page+1}/${pageCount} 页`:'')+`</span>`+
       `<button class="btn sm ghost" id="a-prev" ${page<=0?'disabled':''}>上一页</button>`+
       `<button class="btn sm ghost" id="a-next" ${page>=pageCount-1?'disabled':''}>下一页</button>`;
@@ -233,11 +233,11 @@ async function loadAssets(c){
       <td><input type="checkbox" class="a-chk" data-h="${esc(x.host)}" ${selected.has(x.host)?'checked':''}></td>
       <td class="mono h">${esc(x.host)} ${x.evidence_level==='host'?tag('ok','本地取证'):''}</td>
       <td>${ico(DEV_ICON[x.device_type]||'box','s12')} ${esc(x.device_label||'-')}</td>
-      <td style="font-size:11.5px">${esc(x.product||'-')}</td>
-      <td style="font-size:11.5px">${x.vendor?esc(x.vendor):'<span class="muted">-</span>'}</td>
+      <td style="font-size:var(--fs-xs)">${esc(x.product||'-')}</td>
+      <td style="font-size:var(--fs-xs)">${x.vendor?esc(x.vendor):'<span class="muted">-</span>'}</td>
       <td>${(x.tech_stack||[]).map(s=>tag('crit',s)).join(' ')||'<span class="muted">-</span>'}</td>
       <td class="num">${x.php_version?'<b>'+esc(x.php_version)+'</b>':(x.php_present?tag('warn','未知'):'<span class="muted">无</span>')}
-          ${(x.php_instances||[]).length>1?`<span class="muted" style="font-size:10.5px;margin-left:5px;white-space:nowrap"
+          ${(x.php_instances||[]).length>1?`<span class="muted" style="font-size:var(--fs-2xs);margin-left:5px;white-space:nowrap"
             title="${esc((x.php_instances||[]).map(i=>':'+i.port+'='+i.version).join('  '))}">${x.php_instances.length}个</span>`:''}</td>
       <td>${tag((EXP[x.exposure]||['mute','?'])[0],(EXP[x.exposure]||['mute','?'])[1])}</td>
       <td>${(x.change && (x.change.kind==='new'
@@ -246,8 +246,8 @@ async function loadAssets(c){
             ? tag('ok','新增')
             : `<span title="${esc(JSON.stringify(x.change.fields||{}))}">${tag('warn','变更')}</span>`)
         : '<span class="muted">-</span>'}</td>
-      <td class="num muted" style="font-size:11.5px" title="${esc(x.last_checked||'')}">${fmtTime(x.last_checked)}</td>
-      <td class="num muted" style="font-size:11.5px">${((x.confidence||0)*100).toFixed(0)}%</td>
+      <td class="num muted" style="font-size:var(--fs-xs)">${fmtTime(x.last_checked)}</td>
+      <td class="num muted" style="font-size:var(--fs-xs)">${((x.confidence||0)*100).toFixed(0)}%</td>
       <td><span class="editable" contenteditable="true" data-k="group" data-h="${esc(x.host)}">${esc(x.group||'未分组')}</span></td>
       <td><span class="editable" contenteditable="true" data-k="owner" data-h="${esc(x.host)}">${esc(x.owner||'')}</span></td>
       <td style="text-align:right">

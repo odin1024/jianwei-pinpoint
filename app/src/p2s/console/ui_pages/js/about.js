@@ -13,7 +13,7 @@ async function loadAbout(c){
   <div class="page-head"><div><h2>关于</h2>
     <p>${esc(a.tagline||'')} · 版本 ${esc(a.version)}</p></div></div>
 
-  <div class="grid kpis">
+  <div class="grid kpis" style="--kpi-cols:5">
     <div class="kpi hero"><div class="k">${ico('shield','s12')}当前版本</div>
       <div class="v num" style="font-size:var(--fs-l)">${esc(a.version)}</div>
       <div class="d">${esc(rt.python||'')} · ${esc((rt.platform||'').slice(0,32))}</div></div>

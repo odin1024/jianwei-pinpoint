@@ -46,7 +46,7 @@ async function loadLogs(c){
 
   <div class="card" style="margin-bottom:12px">
     <div class="card-h"><h3>历史分析</h3><div class="sp"></div>
-      <span class="muted" style="font-size:11.5px">最多 30 条 · 点选即回看</span></div>
+      <span class="muted" style="font-size:var(--fs-xs)">最多 30 条 · 点选即回看</span></div>
     <div class="card-b">
       <div class="row" style="margin-bottom:10px">
         <div class="field" style="flex:1 1 320px"><label>选择一次日志分析</label>
@@ -66,7 +66,7 @@ async function loadLogs(c){
           </select></div>
         <div class="field" style="flex:1 1 240px"><label>关键字（IP / URI / 规则）</label>
           <input id="l-kw" placeholder="例如 10.0.0.5 或 admin.php"></div>
-        <span class="muted" id="l-count" style="align-self:flex-end;padding-bottom:6px;font-size:12px"></span>
+        <span class="muted" id="l-count" style="align-self:flex-end;padding-bottom:6px;font-size:var(--fs-s)"></span>
       </div>
     </div>
   </div>
@@ -182,8 +182,8 @@ function renderLog(r, list){
   const cov=r.coverage||{};
   const findings=list!==undefined?list:(r.findings||[]);
   $('#l-out').innerHTML=`
-  <div class="grid kpis">
-    <div class="kpi"><div class="k">总体风险</div><div class="v ${r.risk==='critical'?'danger':''}" style="font-size:18px">${esc((r.risk||'').toUpperCase())}</div><div class="d">${r.findings.length} 条命中</div></div>
+  <div class="grid kpis" style="--kpi-cols:6">
+    <div class="kpi hero"><div class="k">总体风险</div><div class="v ${r.risk==='critical'?'danger':''}" style="font-size:var(--fs-2xl)">${esc((r.risk||'').toUpperCase())}</div><div class="d">${r.findings.length} 条命中</div></div>
     <div class="kpi"><div class="k">严重</div><div class="v num danger">${r.severity_counts?.critical||0}</div></div>
     <div class="kpi"><div class="k">高危</div><div class="v num warn">${r.severity_counts?.high||0}</div></div>
     <div class="kpi"><div class="k">解析记录</div><div class="v num">${cov.parsed_records||0}</div><div class="d">共 ${cov.total_lines||0} 行</div></div>
@@ -194,13 +194,13 @@ function renderLog(r, list){
       <button class="btn sm" onclick="viewReport(${jss(r.scan_id)})">${ico('file','s12')}查看报告</button></div>
     <div class="tbl-wrap"><table><thead><tr><th>规则</th><th>名称</th><th>等级</th><th>维度</th><th>时间</th><th>来源 IP</th><th>URI</th><th>证据</th></tr></thead>
       <tbody>${findings.map(f=>`<tr>
-        <td class="mono">${esc(f.rule_id)}</td><td style="font-size:12px">${esc(f.rule_name)}</td>
+        <td class="mono">${esc(f.rule_id)}</td><td style="font-size:var(--fs-s)">${esc(f.rule_name)}</td>
         <td>${tag((RISK[f.severity]||['mute',f.severity])[0],(RISK[f.severity]||['mute',f.severity])[1])}</td>
-        <td class="muted" style="font-size:11.5px">${esc(f.dimension)}</td>
-        <td class="muted num" style="font-size:11.5px">${esc((f.ts||'').replace('T',' ').slice(0,19))}</td>
+        <td class="muted" style="font-size:var(--fs-xs)">${esc(f.dimension)}</td>
+        <td class="muted num" style="font-size:var(--fs-xs)">${esc((f.ts||'').replace('T',' ').slice(0,19))}</td>
         <td class="mono">${esc(f.ip||'-')}</td>
-        <td style="font-size:11.5px">${esc((f.uri||'-').slice(0,44))}</td>
-        <td class="muted" style="font-size:11.5px">${esc(f.evidence||'')}</td></tr>`).join('')
+        <td style="font-size:var(--fs-xs)">${esc((f.uri||'-').slice(0,44))}</td>
+        <td class="muted" style="font-size:var(--fs-xs)">${esc(f.evidence||'')}</td></tr>`).join('')
         ||'<tr><td colspan="8">'+emptyState('check','未发现异常')+'</td></tr>'}</tbody></table></div>
   </div>
   ${(cov.uncovered||[]).length?`<div class="card" style="margin-top:12px">
@@ -216,12 +216,12 @@ async function loadHost(c){
     <button class="btn primary" id="h-run">${ico('play','s12')}执行检测</button></div>
   <div class="card" style="margin-bottom:12px">
     <div class="card-h"><h3>在其他业务主机上检测（下载即用，无需安装 Python）</h3><div class="sp"></div>
-      <span class="muted" style="font-size:11.5px">脚本内已写入本平台地址与上报令牌</span></div>
+      <span class="muted" style="font-size:var(--fs-xs)">脚本内已写入本平台地址与上报令牌</span></div>
     <div class="card-b">
       <div class="row" style="margin-bottom:10px">
         <button class="btn primary" id="h-dl-win">下载 Windows 脚本（.ps1）</button>
         <button class="btn" id="h-dl-linux">下载 Linux 脚本（.sh）</button>
-        <span class="muted" style="font-size:12px">Windows 7 / Server 2008R2 及以上 · CentOS 6+ / Ubuntu 14.04+ / Debian 8+ / Alpine / 麒麟</span>
+        <span class="muted" style="font-size:var(--fs-s)">Windows 7 / Server 2008R2 及以上 · CentOS 6+ / Ubuntu 14.04+ / Debian 8+ / Alpine / 麒麟</span>
       </div>
       <div class="hint">下载后在目标主机执行：
         <code>powershell -ExecutionPolicy Bypass -File p2s-agent.ps1</code>
@@ -252,8 +252,8 @@ async function watchHost(id){
 function renderHost(r){
   const h=(r.host_reports||[])[0]||{};
   $('#h-out').innerHTML=`
-  <div class="grid kpis">
-    <div class="kpi"><div class="k">主机风险</div><div class="v ${h.risk==='critical'?'danger':(h.risk==='high'?'warn':'ok')}" style="font-size:18px">${esc((h.risk||'').toUpperCase())}</div><div class="d">${esc(h.hostname||'')}</div></div>
+  <div class="grid kpis" style="--kpi-cols:5">
+    <div class="kpi hero"><div class="k">主机风险</div><div class="v ${h.risk==='critical'?'danger':(h.risk==='high'?'warn':'ok')}" style="font-size:var(--fs-2xl)">${esc((h.risk||'').toUpperCase())}</div><div class="d">${esc(h.hostname||'')}</div></div>
     <div class="kpi"><div class="k">PHP 安装点</div><div class="v num">${(h.installs||[]).length}</div></div>
     <div class="kpi"><div class="k">可疑痕迹</div><div class="v num ${(h.artifacts||[]).length?'danger':'ok'}">${(h.artifacts||[]).length}</div></div>
     <div class="kpi"><div class="k">配置项</div><div class="v num">${(h.settings||[]).length}</div><div class="d">生效值核查</div></div>
@@ -262,15 +262,15 @@ function renderHost(r){
     <div class="card"><div class="card-h"><h3>PHP 安装点</h3></div>
       <div class="tbl-wrap"><table><thead><tr><th>版本</th><th>SAPI</th><th>路径</th><th>状态</th></tr></thead>
         <tbody>${(h.installs||[]).map(i=>`<tr><td class="num"><b>${esc(i.version||'?')}</b></td>
-          <td style="font-size:11.5px">${esc(i.sapi||'-')}</td><td class="mono muted" style="font-size:11px">${esc(i.path)}</td>
+          <td style="font-size:var(--fs-xs)">${esc(i.sapi||'-')}</td><td class="mono muted" style="font-size:var(--fs-xs)">${esc(i.path)}</td>
           <td>${i.needs_action?tag('crit','需升级'):tag('ok','已修复')}</td></tr>`).join('')
-          ||'<tr><td colspan="4" class="muted" style="padding:14px;font-size:12px">本机未发现 PHP</td></tr>'}</tbody></table></div></div>
+          ||'<tr><td colspan="4" class="muted" style="padding:14px;font-size:var(--fs-s)">本机未发现 PHP</td></tr>'}</tbody></table></div></div>
     <div class="card"><div class="card-h"><h3>关键配置生效值</h3></div>
       <div class="tbl-wrap"><table><thead><tr><th>配置项</th><th>实际值</th><th>期望</th><th></th></tr></thead>
-        <tbody>${(h.settings||[]).map(s=>`<tr><td class="mono" style="font-size:11.5px">${esc(s.name)}</td>
+        <tbody>${(h.settings||[]).map(s=>`<tr><td class="mono" style="font-size:var(--fs-xs)">${esc(s.name)}</td>
           <td class="num">${esc(s.actual||'-')}</td><td class="num muted">${esc(s.expected)}</td>
           <td>${s.ok?tag('ok','OK'):tag('warn','需调整')}</td></tr>`).join('')
-          ||'<tr><td colspan="4" class="muted" style="padding:14px;font-size:12px">无</td></tr>'}</tbody></table></div></div>
+          ||'<tr><td colspan="4" class="muted" style="padding:14px;font-size:var(--fs-s)">无</td></tr>'}</tbody></table></div></div>
   </div>
   <div class="card" style="margin-top:12px"><div class="card-h"><h3>可疑痕迹</h3><div class="sp"></div>
     ${tag((h.artifacts||[]).length?'crit':'ok',(h.artifacts||[]).length+' 项')}</div>

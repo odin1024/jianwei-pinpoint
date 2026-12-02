@@ -7,6 +7,11 @@
     --accent:#1d4ed8; --accent-h:#1a44bd;
     --text:#0f172a; --text-2:#475569; --text-3:#8b95a3;
     --border:#e2e8f0; --bg:#f6f8fb;
+    /* 字号标尺与主控制台 app.css 保持一致（8 档，相邻差 ≥ 1px）。
+       登录页是自包含的（不加载 app.css），所以在这里自带一份同样的令牌，
+       两处视觉才不会一个偏小一个偏大。 */
+    --fs-2xs:11px; --fs-xs:12.5px; --fs-s:13.5px; --fs-m:14.5px;
+    --fs-l:16px; --fs-xl:20px; --fs-2xl:26px; --fs-3xl:34px;
   }
   *{box-sizing:border-box}
   html,body{height:100%}
@@ -34,19 +39,19 @@
   .mark{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
     background:linear-gradient(160deg,#2f6bff,#1d4ed8);
     box-shadow:0 8px 22px rgba(29,78,216,.42), inset 0 1px 0 rgba(255,255,255,.35)}
-  .logo-row b{font-size:15px;letter-spacing:.2px;font-weight:620}
-  .logo-row span{display:block;font-size:11.5px;color:rgba(255,255,255,.55);letter-spacing:.4px;margin-top:1px}
+  .logo-row b{font-size:var(--fs-l);letter-spacing:.2px;font-weight:620}
+  .logo-row span{display:block;font-size:var(--fs-xs);color:rgba(255,255,255,.55);letter-spacing:.4px;margin-top:1px}
 
   /* 标题不要被固定行高裁掉：窄屏下 h1 会折成两行，
      若用固定高度 + overflow:hidden，第二行会被切掉半截（实测 360px 下裁 12px）。 */
   .hero{min-height:0;overflow:visible}
-  .hero h1{margin:0 0 14px;font-size:34px;line-height:1.28;letter-spacing:-.6px;font-weight:660;
+  .hero h1{margin:0 0 14px;font-size:var(--fs-3xl);line-height:1.28;letter-spacing:-.6px;font-weight:660;
     overflow-wrap:break-word}
   .hero h1 em{font-style:normal;color:#7fb0ff}
-  .hero p{margin:0;color:rgba(255,255,255,.62);font-size:13.5px;line-height:1.85;max-width:30em}
+  .hero p{margin:0;color:rgba(255,255,255,.62);font-size:var(--fs-m);line-height:1.85;max-width:30em}
   .rule{height:1px;background:var(--line);margin:26px 0 22px;max-width:340px}
   .feats{display:grid;gap:11px}
-  .feat{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;
+  .feat{display:flex;gap:10px;align-items:flex-start;font-size:var(--fs-s);
     color:rgba(255,255,255,.74);line-height:1.6}
   .dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#4d8dff;margin-top:7px;
     box-shadow:0 0 0 3px rgba(77,141,255,.16)}
@@ -64,7 +69,7 @@
   .brand-glow{position:absolute;inset:0;pointer-events:none;z-index:0;
     background:radial-gradient(680px 420px at 18% 22%,rgba(64,120,220,.16),transparent 70%)}
 
-  .brand-foot{font-size:11.5px;color:rgba(255,255,255,.34);letter-spacing:.3px}
+  .brand-foot{font-size:var(--fs-xs);color:rgba(255,255,255,.34);letter-spacing:.3px}
 
   /* ---------- 右：表单 ---------- */
   .panel{display:grid;place-items:center;padding:44px 32px;position:relative;
@@ -83,27 +88,27 @@
   .card{position:relative;z-index:1;width:min(392px,100%);background:#fff;border:1px solid var(--border);
     border-radius:14px;padding:34px 32px 28px;
     box-shadow:0 1px 2px rgba(16,24,40,.04),0 18px 44px -12px rgba(16,24,40,.16)}
-  .card h2{margin:0 0 6px;font-size:19px;font-weight:640;letter-spacing:-.2px}
-  .card .lead{margin:0 0 24px;font-size:12.5px;color:var(--text-3)}
-  label{display:block;font-size:11.5px;font-weight:560;color:var(--text-2);
+  .card h2{margin:0 0 6px;font-size:var(--fs-xl);font-weight:640;letter-spacing:-.2px}
+  .card .lead{margin:0 0 24px;font-size:var(--fs-s);color:var(--text-3)}
+  label{display:block;font-size:var(--fs-xs);font-weight:560;color:var(--text-2);
     letter-spacing:.2px;margin-bottom:7px}
   .field{margin-bottom:16px}
-  input{width:100%;padding:11px 13px;font-size:14px;color:var(--text);background:#fff;
+  input{width:100%;padding:11px 13px;font-size:var(--fs-m);color:var(--text);background:#fff;
     border:1px solid #d5dbe3;border-radius:8px;font-family:inherit;
     transition:border-color .14s,box-shadow .14s,background .14s}
   input:hover{border-color:#b9c2ce}
   input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3.5px rgba(29,78,216,.13)}
   button{width:100%;padding:11.5px;margin-top:6px;background:var(--accent);color:#fff;border:0;
-    border-radius:8px;font-size:14px;font-weight:560;font-family:inherit;cursor:pointer;
+    border-radius:8px;font-size:var(--fs-m);font-weight:560;font-family:inherit;cursor:pointer;
     letter-spacing:.2px;transition:background .14s,transform .1s,box-shadow .14s;
     box-shadow:0 1px 2px rgba(16,24,40,.06),0 6px 16px -6px rgba(29,78,216,.5)}
   button:hover{background:var(--accent-h);box-shadow:0 2px 4px rgba(16,24,40,.08),0 10px 22px -8px rgba(29,78,216,.55)}
   button:active{transform:translateY(.5px)}
-  .err{color:#b42318;font-size:12.5px;min-height:17px;margin-top:11px;line-height:1.5}
+  .err{color:#b42318;font-size:var(--fs-s);min-height:17px;margin-top:11px;line-height:1.5}
   .err:empty{margin-top:0}
   .foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--border);
-    color:var(--text-3);font-size:11.5px;line-height:1.72}
-  .foot code{font-family:ui-monospace,Consolas,monospace;font-size:11px;
+    color:var(--text-3);font-size:var(--fs-xs);line-height:1.72}
+  .foot code{font-family:ui-monospace,Consolas,monospace;font-size:var(--fs-2xs);
     background:#f1f4f8;border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--text-2)}
 
   /* 加载态：登录页是自包含的（不引 app.css），必须自己定义 spinner，
@@ -115,7 +120,7 @@
   button[disabled]{opacity:.78;cursor:progress}
   @media (prefers-reduced-motion:reduce){ .spinner{animation:none} }
 
-  .panel-foot{position:absolute;bottom:20px;right:26px;font-size:11.5px;
+  .panel-foot{position:absolute;bottom:20px;right:26px;font-size:var(--fs-xs);
     color:var(--text-3);letter-spacing:.2px;z-index:1}
   @media (prefers-color-scheme: dark){
     body{background:#0d1117;color:#e6edf3}
@@ -130,7 +135,7 @@
     .panel-foot{color:#6b7686}
     .brand{background:radial-gradient(1100px 620px at 12% 6%,#16253c 0%,#0a1320 46%,#070d16 100%)}
   }
-  @media (max-width:1200px){ .hero h1{font-size:29px} .brand-in{max-width:520px} }
+  @media (max-width:1200px){ .hero h1{font-size:var(--fs-3xl)} .brand-in{max-width:520px} }
   @media (max-width:900px){
     body{grid-template-columns:1fr;grid-template-rows:auto 1fr;
       height:auto;min-height:100vh;min-height:100dvh;overflow:auto}
@@ -139,23 +144,23 @@
        否则 h1 折行后高度算不准，会被 overflow:hidden 裁掉。 */
     .brand{padding:32px 28px 26px;min-height:auto;overflow:visible}
     .brand-in{flex:none;justify-content:flex-start;gap:18px}
-    .hero h1{font-size:25px}
+    .hero h1{font-size:var(--fs-2xl)}
     .rule,.feats{display:none}
     .brand-foot{display:none}
     .panel{padding:26px 18px 40px}
     .card{padding:26px 22px 22px}
-    .hero h1{font-size:23px} .hero p{font-size:12.5px}
+    .hero h1{font-size:var(--fs-2xl)} .hero p{font-size:var(--fs-s)}
   }
   @media (max-width:420px){
-    .brand-in{gap:14px} .logo-row b{font-size:14px}
-    .hero h1{font-size:21px;line-height:1.32}
+    .brand-in{gap:14px} .logo-row b{font-size:var(--fs-m)}
+    .hero h1{font-size:var(--fs-xl);line-height:1.32}
     .brand{padding:26px 20px 22px}
     .panel{padding:20px 14px 32px}
     .card{padding:22px 18px 20px}
     /* 触屏可点区域不小于 44px */
-    input{padding:12px 13px;font-size:16px}   /* 16px 可避免 iOS 聚焦时自动放大 */
-    button{padding:13px;font-size:15px}
-    .foot{font-size:11px}
+    input{padding:12px 13px;font-size:var(--fs-m)}   /* 16px 可避免 iOS 聚焦时自动放大 */
+    button{padding:13px;font-size:var(--fs-l)}
+    .foot{font-size:var(--fs-2xs)}
   }
   /* 键盘可达性：焦点轮廓与鼠标态区分 */
   input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

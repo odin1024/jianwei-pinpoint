@@ -88,6 +88,8 @@ verify-ui:
 	$(PY) scripts/check_responsive.py
 	@echo "=== 交互与可达性（弹窗/抽屉/键盘/定时器）==="
 	$(PY) scripts/check_ui_interaction.py
+	@echo "=== 视觉规范（字号阶梯/KPI 一致性/对齐/对比度/CSS 卫生）==="
+	$(PY) scripts/check_visual.py
 	@echo "=== 全站 16 页审计 ==="
 	$(PY) scripts/audit_pages.py
 	@echo "=== 控制台验收 ==="

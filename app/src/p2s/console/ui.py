@@ -34,6 +34,8 @@ LOGIN_HTML = _load_template("login.html")
 # 占位符替换（每个请求都很便宜：字符串 replace，缓存由 lru 之外的调用方负责）
 DASHBOARD_HTML = DASHBOARD_HTML.replace("/*__P2S_CSS__*/", STYLESHEET)
 DASHBOARD_HTML = DASHBOARD_HTML.replace("/*__P2S_PAGES__*/", PAGES)
+# 侧栏底部要显示版本号 —— dashboard.html 也有这个占位符，别忘了替换
+DASHBOARD_HTML = DASHBOARD_HTML.replace("__P2S_VERSION__", __version__)
 LOGIN_HTML = LOGIN_HTML.replace("__P2S_VERSION__", __version__)
 
 

@@ -55,12 +55,12 @@ async function loadReports(c){
       <td class="mono">${esc(s.scan_id)}
         ${g.count>1?`<span class="tag mute" style="margin-left:4px" title="同一输入重复分析 ${g.count} 次">×${g.count}</span>`:''}</td>
       <td>${esc(kindLabel)}</td>
-      <td style="font-size:11.5px">${target}</td>
+      <td style="font-size:var(--fs-xs)">${target}</td>
       <td>${tag((RISK[s.risk]||['mute',s.risk])[0],(RISK[s.risk]||['mute',s.risk])[1])}</td>
       <td class="num">${s.finding_count||0}</td>
       <td class="num${sc.critical?'':' muted'}">${sc.critical||0}</td>
       <td class="num${sc.high?'':' muted'}">${sc.high||0}</td>
-      <td class="muted num" style="font-size:11.5px" title="${esc(s.started_at||'')}">${fmtTime(s.started_at)}</td>
+      <td class="muted num" style="font-size:var(--fs-xs)">${fmtTime(s.started_at)}</td>
       <td style="text-align:right">
         <div class="act-row">
           <button class="btn sm" onclick="viewReport(${jss(s.scan_id)})">查看</button>
@@ -69,7 +69,7 @@ async function loadReports(c){
         </div>
       </td></tr>`}).join('');
     if(!shown.length){$('#r-body').innerHTML='<tr><td colspan="9">'+emptyState('file','没有匹配的报告','调整筛选条件或换一个搜索关键字')+'</td></tr>'}
-    $('#r-pager').innerHTML=`<span class="muted" style="font-size:11.5px;margin-right:auto">共 ${rows.length} 组`+
+    $('#r-pager').innerHTML=`<span class="muted" style="font-size:var(--fs-xs);margin-right:auto">共 ${rows.length} 组`+
       (pages>1?`，第 ${rpPage+1}/${pages} 页`:'')+`</span>`+
       `<button class="btn sm ghost" id="r-prev" ${rpPage<=0?'disabled':''}>上一页</button>`+
       `<button class="btn sm ghost" id="r-next" ${rpPage>=pages-1?'disabled':''}>下一页</button>`;

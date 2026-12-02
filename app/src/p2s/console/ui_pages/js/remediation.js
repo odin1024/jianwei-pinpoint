@@ -47,12 +47,12 @@ async function loadRemediation(c){
     $('#rem-body').innerHTML=list.map(a=>`<tr>
       <td class="mono h">${esc(a.host)}
         ${a.auto_fixed?'<span class="tag ok" title="复扫已确认修复">自动</span>':''}</td>
-      <td style="font-size:11.5px">${esc(a.device_label||'-')}</td>
+      <td style="font-size:var(--fs-xs)">${esc(a.device_label||'-')}</td>
       <td>${tag((EXP[a.exposure]||['mute','?'])[0],(EXP[a.exposure]||['mute','?'])[1])}</td>
-      <td style="font-size:12px">${a.owner?esc(a.owner):'<span class="muted">未指派</span>'}</td>
+      <td style="font-size:var(--fs-s)">${a.owner?esc(a.owner):'<span class="muted">未指派</span>'}</td>
       <td>${tag(REM_LABEL[a.st][0],REM_LABEL[a.st][1])}
-        ${a.st==='ignored'&&a.ignored_reason?`<div class="muted" style="font-size:11px">${esc(a.ignored_reason)}</div>`:''}</td>
-      <td class="muted num" style="font-size:11.5px">${a.updated_at?fmtTime(a.updated_at):'-'}</td>
+        ${a.st==='ignored'&&a.ignored_reason?`<div class="muted" style="font-size:var(--fs-xs)">${esc(a.ignored_reason)}</div>`:''}</td>
+      <td class="muted num" style="font-size:var(--fs-xs)">${a.updated_at?fmtTime(a.updated_at):'-'}</td>
       <td style="text-align:right">
         <button class="btn sm" onclick="remSet(${jss(a.host)},'in_progress')">处理中</button>
         <button class="btn sm" onclick="remSet(${jss(a.host)},'fixed')">修复</button>

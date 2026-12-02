@@ -25,7 +25,7 @@ async function loadHarden(c){
   <div class="page-head"><div><h2>配置加固</h2>
     <p>生成加固包 → 你在目标机执行 → 贴回执校验。平台不会直连任何主机。</p></div></div>
 
-  <div class="grid kpis">
+  <div class="grid kpis" style="--kpi-cols:5">
     <div class="kpi ${st.pending?'primary':'quiet'}"><div class="k">${ico('shield','s12')}待加固主机</div>
       <div class="v num">${st.pending||0}</div>
       <div class="d">${st.pending?'存在低于基线的配置项，需生成加固包':'当前没有待加固项'}</div></div>
