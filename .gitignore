@@ -31,6 +31,8 @@ htmlcov/
 # ---- 运行期数据（含资产台账、扫描记录、加固票据，属于客户数据）----
 p2s-data/
 app/p2s-data/
+# 演示数据集（scripts/seed_demo.py 生成，可随时重建，不入库）
+app/p2s-data-demo/
 *.p2s.bak.*
 *.p2s.state
 

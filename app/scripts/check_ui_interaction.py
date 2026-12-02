@@ -113,6 +113,19 @@ try:
     # ---------- H3: 计划任务删除确认弹窗 ----------
     print("\n=== H3 删除计划确认弹窗 ===")
     c.send("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
+    # 门禁要**自己造前置条件**，不能依赖环境里恰好有计划任务：
+    # 空数据目录下原来会直接 fail（no-row），看起来像功能坏了，其实是没数据。
+    seeded = c.eval(
+        """(async()=>{
+          const cur=await (await fetch('/api/schedules')).json();
+          if((cur.items||[]).length) return '';
+          const r=await fetch('/api/schedules',{method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({name:'门禁用临时计划',cidr:'203.0.113.0/24',every_minutes:60})});
+          if(!r.ok) return 'create-failed:'+r.status;
+          const j=await r.json();
+          return j.id||'';})()"""
+    )
     c.eval("void go('schedule');'ok'")
     time.sleep(1.6)
     r = c.eval(
@@ -136,7 +149,9 @@ try:
           });})()"""
     )
     d = json.loads(r)
-    check("H3 删除计划弹窗正文非空", d.get("bodyLen", 0) > 0, f"正文='{d.get('bodyText')}'")
+    check(
+        "H3 删除计划弹窗正文非空", d.get("bodyLen", 0) > 0, f"正文='{d.get('bodyText')}' 探针={d.get('err')}"
+    )
     check(
         "H3 删除计划按钮为危险色",
         bool(d.get("okDanger")),
@@ -145,6 +160,14 @@ try:
     check("H3 弹窗有 aria-modal", d.get("ariaModal") == "true", f"aria-modal={d.get('ariaModal')}")
     c.eval("document.querySelector('.modal.on [data-r=\"0\"]')?.click();'ok'")
     time.sleep(0.5)
+    # 清理：只删门禁自己造的那条，不动环境里已有的计划
+    if seeded:
+        c.eval(
+            """(async()=>{try{await fetch('/api/schedules/__ID__',{method:'DELETE'})}catch(e){};return 'ok'})()""".replace(
+                "__ID__", str(seeded)
+            )
+        )
+        time.sleep(0.4)
 
     # ---------- M1: 定时器泄漏 ----------
     print("\n=== M1 定时器泄漏 ===")

@@ -345,11 +345,21 @@ def _actions_for(asset: dict, target: str) -> list[dict]:
 
     之前用的是 Agent 采集到的"运行值"，那是 CLI 的（php -r 走 cli/php.ini）；
     而生产跑的是 FPM，两边的 ini 常常不一样——实测过 cli 已关、fpm 仍开着。
+
+    ``ini_files`` 的约定格式是 ``[{"path": ..., "values": {...}}]``，但这里
+    **不能假设它一定合规**：历史数据、手改的台账、第三方导入都可能把这一项
+    写成字符串列表。原来直接 ``f.get("path")`` 遇到字符串就 500 ——
+    一个"查看方案"按钮点出内部错误，比少算几个动作糟糕得多。
+    所以逐项判类型，不合格的跳过，最后回退到顶层 settings。
     """
     hr = asset.get("host_report") or {}
     for f in hr.get("ini_files") or []:
+        if not isinstance(f, dict):
+            continue
         if str(f.get("path")) == target:
             vals = f.get("values") or {}
+            if not isinstance(vals, dict):
+                continue
             synth = {"settings": [{"name": k, "actual": v} for k, v in vals.items()]}
             return H.plan_actions(synth, target)
     return H.plan_actions(hr, target)

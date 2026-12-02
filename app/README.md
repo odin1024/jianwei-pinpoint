@@ -88,12 +88,12 @@
 
 **设计取向：企业级工具，不是营销页。**
 
-- 零 emoji —— 全部使用单色线性 SVG 图标（35 个 symbol）
+- 零 emoji —— 全部使用单色线性 SVG 图标（38 个 symbol）
 - 单一强调色 + 语义状态色，其余一律中性灰
 - 扁平化：1px 描边分层，无渐变、无装饰性阴影、无径向背景
 - 紧凑行距与信息密度，数字用等宽字形
 
-**十个页面，全部对接真实后端 API，无任何模拟数据：**
+**十六个页面，全部对接真实后端 API，无任何模拟数据：**
 
 | 页面 | 真实功能 |
 |---|---|
@@ -101,12 +101,18 @@
 | **设备发现** | 提交后台任务，实时进度条，任务结果自动刷新 |
 | **任务中心** | 运行中任务（进度 + 取消）+ 历史任务（持久化，可删除） |
 | 资产台账 | 筛选/搜索、**分组与负责人行内编辑**、CSV 导出、复扫、删除 |
-| PHP 暴露面 | 版本 vs 修复基线矩阵、处置建议、CSV 导出 |
+| PHP 暴露面 | 版本 vs 修复基线矩阵、判定说明、处置建议、CSV 导出 |
 | 日志分析 | 服务器路径分析 + **文件拖拽上传**、覆盖缺口提示 |
-| 主机侧检测 | 本机安装点/生效配置/痕迹/进程/连接、台账 CSV 导出 |
-| 规则中心 | 规则明细、一键导出 Sigma / ModSecurity / Suricata |
-| IOC 中心 | 攻击者基础设施、dropper URL、样本哈希 |
+| 本地取证 | 本机安装点/生效配置/痕迹/进程/连接、台账 CSV 导出 |
+| 配置加固 | 每台主机的目标 ini、待执行动作、一次性票据与回执校验 |
+| 规则中心 | 检测规则明细、一键导出 Sigma / ModSecurity / Suricata |
+| 整改跟踪 | 处置状态、责任人、忽略原因、复扫联动 |
+| 计划任务 | 定时扫描计划、失败重试、Webhook 通知 |
+| IOC 库 | 攻击者基础设施、dropper URL、样本哈希 |
 | 报告中心 | 历史报告查看、下载 MD/HTML、**删除** |
+| Agent 管理 | 主机侧 Agent 令牌与上报记录 |
+| 审计日志 | 控制台操作留痕（登录、加固、删除等） |
+| 关于 | 版本、能力链路、判定依据、使用边界 |
 
 ### 后台任务队列
 
@@ -137,7 +143,7 @@ python -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install -e ".[all]"
 
-# 4) 验证：113 个用例 + 静态检查
+# 4) 验证：52 个用例文件 + 静态检查
 python -m pytest
 python -m ruff check src tests scripts
 python -m p2s.cli rules
@@ -200,21 +206,13 @@ python -m p2s.cli discover --cidr 192.168.1.0/24 --report reports\
         · SSH banner: SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20
 ```
 
-### 2.4 Web 控制台的九个页面
+### 2.4 Web 控制台
 
-| 页面 | 作用 |
-|---|---|
-| **态势总览** | KPI 卡 + PHP 暴露面环形图 + 设备类型分布条形图 + 最近扫描 |
-| **设备发现** | 网段/批量主机发现，设备卡片网格，点开看完整画像 |
-| **资产台账** | 设备画像持久化，按暴露面筛选、搜索、CSV 导出、复扫 |
-| **PHP 暴露面** | 只列真正跑 PHP 的资产，版本 vs 修复基线矩阵 + 处置建议 |
-| **日志分析** | 被动检测，命中明细 + **规则覆盖缺口**提示 |
-| **主机侧检测** | 本机 PHP 安装点、生效配置、可疑痕迹 |
-| **规则中心** | 13 条规则，一键导出 Sigma / ModSecurity / Suricata |
-| **IOC 中心** | 攻击者基础设施、dropper URL、样本哈希 |
-| **报告中心** | 历史扫描，JSON / Markdown / HTML 三份报告下载 |
+页面清单见上文 [1.6 控制台界面](#16-控制台界面)（16 个页面，全部对接真实后端 API）。
 
-界面支持**浅色 / 深色切换**（右上角 ◐ 按钮，选择记在 localStorage）。
+界面支持**浅色 / 深色切换**（右上角 ◐ 按钮，选择记在 localStorage）。深色不是简单反色 ——
+8 组色值独立调整，图表另有调亮过的语义色，因为 11px 宽的环带在深底上会糊掉。
+
 ### 2.5 后台任务（长耗时操作）
 
 ```powershell
@@ -271,9 +269,9 @@ python -m p2s.cli discover --host 192.168.1.229 --report reports\
 ## 4. 目录结构
 
 ```
-php2shell-sentinel/
+jianwei-pinpoint/app/
 ├── src/p2s/
-│   ├── cli.py                 # CLI 入口（6 个子命令）
+│   ├── cli.py                 # CLI 入口（10 个子命令）
 │   ├── core/
 │   │   ├── versions.py        # 版本 → 修复状态判定
 │   │   ├── fingerprint.py     # HTTP 指纹 + SAPI 识别
@@ -283,19 +281,28 @@ php2shell-sentinel/
 │   │   ├── ioc.py             # IOC 库 + webshell 特征
 │   │   ├── hostcheck.py       # 跨平台主机侧检测
 │   │   └── report.py          # JSON / Markdown / HTML 报告
-│   ├── console/app.py         # FastAPI Web 控制台
-│   └── agent/agent.py         # 主机侧 Agent
-├── tests/                     # 472 个测试
-├── scripts/
-│   └── check_payload_literals.py   # 载荷字面量守护检查
-├── docs/
-│   ├── ARCHITECTURE.md
-│   ├── PLATFORMS.md
-│   └── DEPLOY-CUSTOMER.md
+│   ├── console/               # FastAPI Web 控制台
+│   │   ├── app.py             #   应用入口与页面路由
+│   │   ├── hardening_api.py   #   加固计划 / 票据 / 回执
+│   │   ├── agent_api.py       #   Agent 上报入口
+│   │   ├── asset_store.py     #   资产台账（SQLite，自动从旧 JSON 迁移）
+│   │   └── ui_pages/          #   16 个页面的前端逻辑（无框架、零外部依赖）
+│   └── agent/                 # 主机侧只读 Agent
+├── tests/                     # 52 个用例文件
+├── scripts/                   # 门禁与工具脚本
+│   ├── check_payload_literals.py  # 载荷字面量守护
+│   ├── check_visual.py            # 视觉规范门禁
+│   ├── check_responsive.py        # 响应式门禁
+│   ├── seed_demo.py               # 生成演示数据（RFC 5737 地址）
+│   └── screenshot.py              # README 截图工具
+├── docs/                      # 架构 / 平台 / 检测 / 部署
 ├── examples/                  # 示例日志与主机列表
 ├── Dockerfile / docker-compose.yml
-└── .github/workflows/ci.yml    # 三平台 CI
+└── Makefile                   # make verify / verify-ui
 ```
+
+> 仓库根目录另有两项：`docs/`（基准集与设计文档）、`tools/`（打包发版）、
+> `samples/`（可直接交付给客户的样例产物）。CI 在 `.github/workflows/ci.yml`。
 
 ---
 
