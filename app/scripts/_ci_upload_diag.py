@@ -87,6 +87,34 @@ def upload(repo: str, token: str, path: str, sha: str) -> int:
     return 1
 
 
+def purge_stale(repo: str, token: str, keep: str) -> None:
+    """删掉诊断目录里的陈旧文件，只保留本次的。
+
+    为什么需要：诊断分支是**累积**的，早期版本留下的文件（比如空文件）
+    会一直躺在那里，让人以为当前也有问题。诊断目录应该只反映最近一次。
+    """
+    listing = f"https://api.github.com/repos/{repo}/contents/.ci-diagnostics?ref={BRANCH}"
+    code, body = _api("GET", listing, None, token)
+    if code != 200:
+        return
+    try:
+        items = json.loads(body)
+    except json.JSONDecodeError:
+        return
+    for item in items:
+        fname = item.get("name", "")
+        if not fname or fname == keep:
+            continue
+        code, _ = _api(
+            "DELETE",
+            f"https://api.github.com/repos/{repo}/contents/.ci-diagnostics/{fname}?ref={BRANCH}",
+            {"message": f"清理陈旧诊断: {fname}", "sha": item.get("sha", "")},
+            token,
+        )
+        if code in (200, 204):
+            print(f"[OK] 已清理陈旧诊断 {fname}")
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print("用法: python scripts/_ci_upload_diag.py <文件路径>", file=sys.stderr)
@@ -101,7 +129,10 @@ def main(argv: list[str]) -> int:
     if not os.path.exists(path):
         print(f"[FAIL] 文件不存在: {path}", file=sys.stderr)
         return 2
-    return upload(repo, token, path, sha)
+    rc = upload(repo, token, path, sha)
+    if rc == 0:
+        purge_stale(repo, token, os.path.basename(path))
+    return rc
 
 
 if __name__ == "__main__":

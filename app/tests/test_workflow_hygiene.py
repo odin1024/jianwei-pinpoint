@@ -149,7 +149,6 @@ class TestWorkflowStructure:
             stripped = raw.strip()
             if not stripped.startswith("permissions:"):
                 continue
-            ind = _indent_of(raw)
             # 上一非空行若是 "- " 开头，说明这是列表项里的 step
             j = idx - 1
             while j >= 0 and not lines[j].strip():
