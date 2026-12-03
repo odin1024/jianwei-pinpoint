@@ -1,0 +1,163 @@
+# CI 诊断 · ui-gates
+
+- run: 27
+- commit: c83d86a915e43beeb6cdbe8dc5f2ba2dd0018f10
+- 时间: 2026-12-03T17:30:00Z
+
+=== check_page_js ===
+[OK] 内联 JS 语法正确（127585 字符）
+=== check_page_html ===
+[OK] HTML 标签配平（239 个起始标签）
+=== check_api_consistency ===
+前端调用 29 个接口 / 后端注册 47 个路由
+[OK] 前端所有 api() 调用都能在后端找到对应路由
+=== check_page_layout ===
+门禁自备数据：新建 3 台（原有 2 台）
+总览(浅): {"kpiDisplay": "block", "bodyBg": "rgb(247, 248, 249)", "kpiValueColor": "rgb(91, 100, 114)", "contrast": "5.63", "mutedContrast": "5.63", "theme": "light"}
+总览(深): {"kpiDisplay": "block", "bodyBg": "rgb(20, 23, 28)", "kpiValueColor": "rgb(139, 149, 163)", "contrast": "5.92", "mutedContrast": "5.92", "theme": "dark"}
+资产页: {"topActionsDisplay": "flex", "topActionsTop": 13, "rowHeight": 49, "actDisplay": "flex", "thVisible": 10, "cssRules": 389}
+表单行: {"rows": 1, "misaligned": []}
+弹窗: {"found": true, "cls": "modal wide on", "display": "flex", "width": 760, "height": 464, "visible": true, "bgOn": "block", "inputs": 9}
+资产页(1200px): {"scrollW": 1200, "clientW": 1200, "overflow": 0, "tableOverflow": 0, "worst": "ASIDE.drawer +540px"}
+报告中心(1200px): {"scrollW": 1200, "clientW": 1200, "overflow": 0, "tableOverflow": 0, "worst": "ASIDE.drawer +540px"}
+已清理门禁临时资产 3 台
+
+[OK] 布局 + 对比度检查通过
+=== check_responsive ===
+=== 登录页 ===
+  320-phone: overflow=False 越界=0 标题裁切=False spinner=True
+  360-phone: overflow=False 越界=0 标题裁切=False spinner=True
+  414-phone: overflow=False 越界=0 标题裁切=False spinner=True
+  768-tablet: overflow=False 越界=0 标题裁切=False spinner=True
+  1200-small: overflow=False 越界=0 标题裁切=False spinner=True
+  1440-desktop: overflow=False 越界=0 标题裁切=False spinner=True
+
+=== 页面 × 视口 ===
+  320-phone: 16 页检查完毕
+  360-phone: 16 页检查完毕
+  414-phone: 16 页检查完毕
+  768-tablet: 16 页检查完毕
+  1200-small: 16 页检查完毕
+  1440-desktop: 16 页检查完毕
+
+=== 弹窗可达性（矮视口）===
+  360x640: found=True 不可达按钮=[]
+  360x740: found=True 不可达按钮=[]
+
+[OK] 响应式与可达性检查全部通过
+=== check_ui_interaction ===
+
+=== H1 登录页横向溢出 ===
+
+=== H2 报告中心 .seg 可达 ===
+
+=== H3 删除计划确认弹窗 ===
+
+=== M1 定时器泄漏 ===
+
+=== M2 任务删除确认 ===
+  门禁自备任务：discover-c0503c4792
+
+=== M3 弹窗焦点陷阱 ===
+
+=== M4 抽屉焦点 ===
+  门禁自备资产：新建 3 台（原有 2 台）
+
+=== M5 键盘可达 ===
+  门禁自备设备：已提交发现任务（127.0.0.81, 127.0.0.82）
+
+=== 弹窗在矮视口按钮可达 ===
+  已清理门禁临时资产 3 台
+
+==============================================================
+通过 19/19
+=== check_visual ===
+字号档数（排除角标）：6 -> [12.5, 13.5, 14.5, 16.0, 20.0, 26.0]
+
+[OK] 视觉规范检查全部通过
+=== audit_pages ===
+页面                浅色对比      深色对比       溢出(浅/深)  最差元素
+态势总览              5.63      5.51           0/0  .sub
+设备发现              5.63      5.51           0/0  .sub
+资产台账              5.63      5.92           0/0  .sub
+PHP 暴露面           5.63      5.51           0/0  .sub
+日志分析              5.63      5.51           0/0  .sub
+本地取证              5.63      5.51           0/0  .sub
+配置加固              5.63      5.51           0/0  .sub
+规则中心              5.63      5.51           0/0  .sub
+整改跟踪              5.63      5.92           0/0  .muted
+任务中心              5.63      5.92           0/0  .muted
+计划任务              5.63      5.51           0/0  .sub
+报告中心              5.63      5.92           0/0  .muted
+审计日志              5.63      5.92           0/0  .muted
+Agent 管理          5.63      5.51           0/0  .sub
+IOC 库             5.63      5.51           0/0  .sub
+关于                5.63      5.51           0/0  .sub
+
+[OK] 16 个页面 · 浅色/深色对比度均 >= 4.5 · 无横向溢出
+=== verify_console ===
+
+
+  合计 29 项，通过 29，失败 0
+
+### 服务日志
+INFO:     127.0.0.1:40162 - "GET /api/hardening/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/rules HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/remediation HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57728 - "GET /api/jobs?limit=80 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/schedules HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/scans?limit=500 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/audit?limit=300 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/assets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/ioc HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53688 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:40162 - "GET /api/about HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57012 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57012 - "GET /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/overview HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:49634 - "GET / HTTP/1.1" 302 Found
+INFO:     127.0.0.1:49634 - "GET /login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "POST /api/login HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:49634 - "POST /api/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/rules/export/sigma HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/rules/export/modsecurity HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/rules/export/suricata HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/assets/export HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "POST /api/jobs HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:49634 - "POST /api/scan/logs/upload HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "POST /api/jobs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/jobs/logs-dd5ff7677c HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "POST /api/scan/logs HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:49634 - "POST /api/discover HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:49634 - "POST /api/scan/host HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:49634 - "POST /api/agent/report HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:49634 - "POST /api/logout HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49634 - "GET /api/assets HTTP/1.1" 401 Unauthorized
