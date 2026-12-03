@@ -108,6 +108,46 @@ jobs:
           echo "cd app && python -m pytest --tb=long" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
+      # 诊断信息**推回仓库**（ci-diagnostics 分支）。
+      #
+      # 为什么 job summary 还不够：summary 需要在 Actions 页面展开，
+      # 而且只能看到"最后一个失败步骤"的输出。推到分支后，
+      # 任何有仓库访问权的人（含无 token 的协作者）都能直接：
+      #     git fetch origin ci-diagnostics
+      #     git show origin/ci-diagnostics:<file>
+      # 拿到完整原始输出。这在排查 CI-only 问题时是刚需 ——
+      # 匿名可读的 check-run 注解只有一句 "exit code 1"。
+      - name: 失败诊断（推送到 ci-diagnostics 分支）
+        if: failure()
+        permissions:
+          contents: write
+        env:
+          DIAG_NAME: test-${{ matrix.os }}-py${{ matrix.python }}
+        run: |
+          mkdir -p .ci-diagnostics
+          python -m pytest -p no:cacheprovider --tb=long -q --timeout=120 > ".ci-diagnostics/$DIAG_NAME.txt" 2>&1 || true
+          {
+            echo "# CI 诊断 · $DIAG_NAME"
+            echo ""
+            echo "- run: ${{ github.run_number }}"
+            echo "- commit: ${{ github.sha }}"
+            echo "- 时间: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "- Python: $(python -V 2>&1)"
+            echo "- OS: $RUNNER_OS"
+            echo ""
+            echo '```'
+            cat ".ci-diagnostics/$DIAG_NAME.txt"
+            echo '```'
+          } >> ".ci-diagnostics/$DIAG_NAME.txt"
+          cd .ci-diagnostics
+          git init -q
+          git config user.name "ci-diagnostics"
+          git config user.email "ci@users.noreply.github.com"
+          git add "$DIAG_NAME.txt"
+          git commit -q -m "ci 诊断: $DIAG_NAME (run ${{ github.run_number }})" || true
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" \
+            "HEAD:refs/heads/ci-diagnostics" || echo "推送失败（可能无写权限）"
+
       - name: 失败时输出环境信息
         if: failure()
         run: |
@@ -383,7 +423,7 @@ jobs:
                      check_responsive check_ui_interaction check_visual audit_pages verify_console; do
               echo "=== $s ==="
               P2S_ADMIN_PASSWORD=ci-pass P2S_CONSOLE_PASSWORD=ci-pass \
-                python "scripts/$s.py" 2>&1 | grep -E '\[FAIL\]|\[PASS\]|失败|通过|Error|Traceback' | grep -vE '\[PASS\]' | head -30 || true
+                python "scripts/$s.py" 2>&1 | grep -vE '\[PASS\]' | head -40 || true
             done
             echo '```'
             echo ""
@@ -392,3 +432,36 @@ jobs:
             tail -60 /tmp/p2s.log || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # 同样推回仓库（见 test job 的同名步骤的说明）
+      - name: 失败诊断（推送到 ci-diagnostics 分支）
+        if: failure()
+        permissions:
+          contents: write
+        run: |
+          mkdir -p .ci-diagnostics
+          {
+            echo "# CI 诊断 · ui-gates"
+            echo ""
+            echo "- run: ${{ github.run_number }}"
+            echo "- commit: ${{ github.sha }}"
+            echo "- 时间: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo ""
+            for s in check_page_js check_page_html check_api_consistency check_page_layout \
+                     check_responsive check_ui_interaction check_visual audit_pages verify_console; do
+              echo "=== $s ==="
+              P2S_ADMIN_PASSWORD=ci-pass P2S_CONSOLE_PASSWORD=ci-pass \
+                python "scripts/$s.py" 2>&1 | grep -vE '\[PASS\]' | head -40 || true
+            done
+            echo ""
+            echo "### 服务日志"
+            tail -60 /tmp/p2s.log || true
+          } > ".ci-diagnostics/ui-gates.txt"
+          cd .ci-diagnostics
+          git init -q
+          git config user.name "ci-diagnostics"
+          git config user.email "ci@users.noreply.github.com"
+          git add ui-gates.txt
+          git commit -q -m "ci 诊断: ui-gates (run ${{ github.run_number }})" || true
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" \
+            "HEAD:refs/heads/ci-diagnostics" || echo "推送失败（可能无写权限）"
