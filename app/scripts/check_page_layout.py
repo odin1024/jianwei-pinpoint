@@ -197,6 +197,30 @@ class C:
         r = self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=await_promise)
         return r.get("result", {}).get("value")
 
+    def wait_for(self, expr: str, timeout: float = 20.0, interval: float = 0.4) -> bool:
+        """等某个 JS 条件成立，返回是否等到。
+
+        为什么不能只 sleep 固定秒数
+        --------------------------
+        固定 sleep 隐含假设"页面在 N 秒内渲染完"。开发机够快，CI runner 慢，
+        于是门禁在慢机器上**偶发**失败 —— 而且是那种"重跑一次就过"的失败，
+        最难定位。
+
+        实测踩过：CI 上「布局与弹窗」失败，诊断里重跑同样的脚本却是
+        "[OK] 布局 + 对比度检查通过" —— 典型的时序竞态。
+
+        等条件成立才是稳定做法：条件不成立就一直等，直到超时。
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                if self.ev(expr):
+                    return True
+            except Exception:
+                pass
+            time.sleep(interval)
+        return False
+
 
 # ---------------------------------------------------------------------------
 # 门禁自备数据：测量资产页前先确保表格里有行，测完清理
@@ -285,6 +309,9 @@ def main() -> int:
         time.sleep(3)
 
         # ---- 总览页：KPI 与对比度（浅色）----
+        # 等 KPI 卡片渲染出来 —— 固定 sleep 在慢的 CI runner 上会偶发失败
+        c.wait_for("!!document.querySelector('.kpi')")
+        time.sleep(0.5)
         ov = json.loads(c.ev(OVERVIEW_PROBE))
         print("总览(浅):", json.dumps(ov, ensure_ascii=False))
         if ov["kpiDisplay"] == "MISSING":
@@ -306,7 +333,9 @@ def main() -> int:
         # ---- 资产页：表格与顶栏 ----
         c.ev("""(()=>{const a=[...document.querySelectorAll('.nav a, aside a')]
                 .find(x=>x.textContent.includes('资产台账')); if(a)a.click(); return !!a})()""")
-        time.sleep(3)
+        # 等表格真的渲染出数据行（而不是等固定秒数）
+        c.wait_for("document.querySelectorAll('#a-table tbody tr, tbody tr[data-host]').length > 0")
+        time.sleep(0.6)
         data = json.loads(c.ev(ASSETS_PROBE))
         print("资产页:", json.dumps(data, ensure_ascii=False))
         if data["topActionsDisplay"] != "flex":
@@ -324,7 +353,8 @@ def main() -> int:
         # ---- 表单行：同一 row 内控件的底边必须对齐 ----
         c.ev("""(()=>{const a=[...document.querySelectorAll('.nav a, aside a')]
                 .find(x=>x.textContent.includes('设备发现')); if(a)a.click(); return !!a})()""")
-        time.sleep(2.5)
+        c.wait_for("!!document.querySelector('form .row, .frow, .row input, .row select')")
+        time.sleep(0.6)
         fr = json.loads(c.ev(FORM_ROW_PROBE))
         print("表单行:", json.dumps(fr, ensure_ascii=False))
         if fr["misaligned"]:
@@ -333,9 +363,12 @@ def main() -> int:
 
         # ---- 弹窗：点开「新增计划」必须真的看得见 ----
         c.ev("void go('schedule')")
-        time.sleep(2.0)
+        c.wait_for("!!document.querySelector('#sc-add')")
+        time.sleep(0.5)
         c.ev("(()=>{const b=document.querySelector('#sc-add'); if(b)b.click(); return !!b})()")
-        time.sleep(1.2)
+        # 等弹窗真的出现（而不是等固定秒数）
+        c.wait_for("!!document.querySelector('.modal.on')")
+        time.sleep(0.4)
         dlg = json.loads(c.ev(DIALOG_PROBE))
         print("弹窗:", json.dumps(dlg, ensure_ascii=False))
         if not dlg.get("found"):

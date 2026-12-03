@@ -76,6 +76,31 @@ class CDP:
         r = self.send("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
         return r.get("result", {}).get("value")
 
+    def wait_for(self, expr: str, timeout: float = 20.0, interval: float = 0.4) -> bool:
+        """等某个 JS 条件成立，返回是否等到。
+
+        为什么门禁要用它而不是 sleep
+        --------------------------
+        固定 sleep 隐含假设"页面在 N 秒内渲染完"。开发机够快，CI runner 慢，
+        门禁于是**偶发**失败 —— 而且是那种"重跑一次就过"的失败，最难定位。
+
+        实测踩过：CI 上「布局与弹窗」失败，而诊断里重跑同样的脚本却是
+        "[OK] 布局 + 对比度检查通过" —— 典型的时序竞态。
+
+        等条件成立才是稳定做法：条件不成立就一直等到超时。
+        """
+        import time as _t
+
+        deadline = _t.monotonic() + timeout
+        while _t.monotonic() < deadline:
+            try:
+                if self.eval(expr):
+                    return True
+            except Exception:
+                pass
+            _t.sleep(interval)
+        return False
+
     def shot(self, path: str, full: bool = False) -> None:
         r = self.send("Page.captureScreenshot", format="png", captureBeyondViewport=full)
         with open(path, "wb") as f:

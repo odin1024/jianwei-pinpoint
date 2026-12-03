@@ -205,7 +205,9 @@ try:
     # 空数据目录下没有任务（err=no-btn）—— 门禁必须自备前置条件。
     seeded_job = seed_job()
     c.eval("void go('tasks');'ok'")
-    time.sleep(1.8)
+    # 等任务列表渲染出删除按钮，而不是等固定秒数
+    c.wait_for("!!document.querySelector('[onclick*=\"deleteJob\"]')")
+    time.sleep(0.5)
     r = c.eval(
         """(async()=>{
           const rows=document.querySelectorAll('#t-table tbody tr[data-id], tbody tr[data-id]');
@@ -255,9 +257,12 @@ try:
     # 空数据目录下会退化成"找不到资产"，断言根本走不到 ——
     # 在开发机上有数据时它一直绿，在 CI 上稳定红，读起来像"功能坏了"。
     created = seed_assets(note="交互门禁临时数据")
-    # 清掉上一个用例可能残留的弹层（否则焦点会被弹窗的还原逻辑带走）    c.eval("document.querySelectorAll('.modal,.modal-bg').forEach(e=>e.remove());'ok'")
+    # 清掉上一个用例可能残留的弹层（否则焦点会被弹窗的还原逻辑带走）
+    c.eval("document.querySelectorAll('.modal,.modal-bg').forEach(e=>e.remove());'ok'")
     c.eval("void go('assets');'ok'")
-    time.sleep(2.2)
+    # 等资产表格真的渲染出数据行，而不是等固定秒数（CI runner 慢）
+    c.wait_for("document.querySelectorAll('tbody tr').length > 0")
+    time.sleep(0.6)
     r = c.eval(
         """(async()=>{
           if(!S.assets.length) S.assets=(await api('/api/assets')).assets;
@@ -309,8 +314,14 @@ try:
     dev_hosts = seed_devices()
     if dev_hosts:
         wait_for_discover(dev_hosts)
+        # 发现任务 save=True 会把设备**写进台账**，所以这些 host 也要清理 ——
+        # 否则它们会留给下一个门禁（实测：下一个门禁看到"原有 2 台"，
+        # 于是布局测量多出两行，偶发失败）。
+        created.extend(dev_hosts)
     c.eval("void go('discover');'ok'")
-    time.sleep(2.2)
+    # 等设备卡片渲染出来，而不是等固定秒数
+    c.wait_for("!!document.querySelector('.dev')")
+    time.sleep(0.5)
     r = c.eval(
         """(()=>{const d=document.querySelector('.dev');
           if(!d) return JSON.stringify({err:'no-dev'});
