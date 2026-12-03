@@ -28,6 +28,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _console_auth import credentials_json  # noqa: E402
 from screenshot import CDP, launch, ws_url  # noqa: E402
+from ui_gate_seed import (  # noqa: E402
+    cleanup_assets,
+    cleanup_job,
+    seed_assets,
+    seed_devices,
+    seed_job,
+    wait_for_discover,
+)
 
 BASE = "http://127.0.0.1:18080"
 results = []
@@ -39,6 +47,10 @@ def check(name, ok, detail=""):
 
 
 proc = launch()
+#: 门禁自备的资产（finally 里要清理，所以先初始化）
+created: list[str] = []
+#: 门禁自备的任务 id
+seeded_job = ""
 try:
     c = CDP(ws_url())
 
@@ -189,6 +201,9 @@ try:
 
     # ---------- M2: 任务删除有确认 ----------
     print("\n=== M2 任务删除确认 ===")
+    # 需要任务列表里至少有一条，才能找到删除按钮。
+    # 空数据目录下没有任务（err=no-btn）—— 门禁必须自备前置条件。
+    seeded_job = seed_job()
     c.eval("void go('tasks');'ok'")
     time.sleep(1.8)
     r = c.eval(
@@ -236,8 +251,11 @@ try:
 
     # ---------- M4: 抽屉焦点 ----------
     print("\n=== M4 抽屉焦点 ===")
-    # 清掉上一个用例可能残留的弹层（否则焦点会被弹窗的还原逻辑带走）
-    c.eval("document.querySelectorAll('.modal,.modal-bg').forEach(e=>e.remove());'ok'")
+    # 门禁要**自己造前置条件**：抽屉的焦点行为依赖"台账里有资产"，
+    # 空数据目录下会退化成"找不到资产"，断言根本走不到 ——
+    # 在开发机上有数据时它一直绿，在 CI 上稳定红，读起来像"功能坏了"。
+    created = seed_assets(note="交互门禁临时数据")
+    # 清掉上一个用例可能残留的弹层（否则焦点会被弹窗的还原逻辑带走）    c.eval("document.querySelectorAll('.modal,.modal-bg').forEach(e=>e.remove());'ok'")
     c.eval("void go('assets');'ok'")
     time.sleep(2.2)
     r = c.eval(
@@ -285,7 +303,12 @@ try:
 
     # ---------- M5: 键盘可达 ----------
     print("\n=== M5 键盘可达 ===")
-    # .dev 设备卡片在「设备发现」页的结果区（refreshDiscoverResults 渲染）
+    # .dev 设备卡片在「设备发现」页的结果区（refreshDiscoverResults 渲染）。
+    # 结果来自扫描任务 —— 空数据目录下压根没有卡片（err=no-dev）。
+    # 这里自己跑一次轻量发现来造数据，测完清理。
+    dev_hosts = seed_devices()
+    if dev_hosts:
+        wait_for_discover(dev_hosts)
     c.eval("void go('discover');'ok'")
     time.sleep(2.2)
     r = c.eval(
@@ -348,6 +371,15 @@ try:
 
 finally:
     proc.terminate()
+    # 清理门禁自备的数据（只删自己建的）
+    try:
+        cleanup_assets(created)
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [WARN] 清理临时资产失败：{exc}")
+    try:
+        cleanup_job(seeded_job)
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [WARN] 清理临时任务失败：{exc}")
 
 print("\n" + "=" * 62)
 bad = [n for n, ok, _ in results if not ok]

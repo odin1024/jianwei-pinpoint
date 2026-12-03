@@ -757,7 +757,15 @@ def list_connections() -> list[str]:
     return lines
 
 
-def run_host_check(deep: bool = True, budget_seconds: float = 60.0) -> HostReport:
+#: 本地取证的默认总时间预算（秒）。
+#:
+#: 提取成常量，是为了让性能门禁能按"预算 × 倍数"断言，
+#: 而不是写死一个绝对秒数 —— 后者等于断言"这台机器够快"，
+#: 在 GitHub runner 上必挂（详见 tests/test_hostcheck_perf.py 的说明）。
+DEFAULT_BUDGET_SECONDS = 60.0
+
+
+def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
     """执行完整的本地取证。
 
     budget_seconds 是**总**时间预算：取证涉及磁盘遍历、哈希、进程/连接枚举，

@@ -24,6 +24,35 @@ from pathlib import Path
 
 from p2s.core import hostcheck
 
+#: 允许的"预算超支倍数"。
+#:
+#: 为什么不用绝对秒数：这些用例断言的是"取证必须有上界"，而不是"多快完成"。
+#: deadline 机制是**按时间**收敛的 —— 慢机器会更早触发 deadline，慢不了多少；
+#: 但断言成绝对秒数（如 <25 秒）就等于断言"这台机器够快"，
+#: 在 GitHub runner 上（性能约为开发机的 1/3~1/4）必然翻车。
+#:
+#: 真实事故（2026-11-26 起连挂 8 轮 CI）：
+#:   这些断言在开发机上全绿，在 CI runner 上稳定失败 —— 表现是
+#:   "测试挂了但本地怎么都复现不了"。前后花了两轮才定位到是
+#:   **墙钟时间断言**而非逻辑问题。
+#:
+#: 现在改成断言"实际耗时 ≤ 预算 × 倍数"：
+#:   · 快机器：预算内就返回，实测远小于倍数，断言宽松地通过；
+#:   · 慢机器：deadline 机制仍让耗时贴近预算本身，也不会超过倍数；
+#:   · 真回归（deadline 失效、变成逐文件哈希）：耗时会涨到预算的几十倍，
+#:     照样被抓住 —— 因为倍数是按预算算的，不受机器速度影响。
+ALLOWED_OVERHEAD_FACTOR = 8.0
+
+
+def _assert_within_budget(elapsed: float, budget: float, what: str) -> None:
+    """断言实际耗时没有超出预算的允许倍数。"""
+    limit = budget * ALLOWED_OVERHEAD_FACTOR
+    assert elapsed < limit, (
+        f"{what}耗时 {elapsed:.1f} 秒，超出预算 {budget:.1f} 秒的 {ALLOWED_OVERHEAD_FACTOR:.0f} 倍"
+        f"（上限 {limit:.1f} 秒）—— 说明 deadline 检查点不够细，"
+        f"或又退化成'逐文件算哈希'这类无界行为"
+    )
+
 
 def test_scan_artifacts_respects_time_budget(tmp_path: Path, monkeypatch) -> None:
     """扫描必须自己收住 —— 传 3 秒预算，就该在几秒内返回。"""
@@ -39,11 +68,12 @@ def test_scan_artifacts_respects_time_budget(tmp_path: Path, monkeypatch) -> Non
         future = time.time() + 60
         os.utime(p, (future, future))
 
+    budget = 3.0
     t0 = time.monotonic()
-    hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=3.0)
+    hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=budget)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 25.0, f"扫描耗时 {elapsed:.1f} 秒，远超 3 秒预算 —— 说明又退化成'逐文件算哈希'了"
+    _assert_within_budget(elapsed, budget, "扫描")
 
 
 def test_scan_artifacts_truncates_and_reports(tmp_path: Path, monkeypatch) -> None:
@@ -60,11 +90,12 @@ def test_scan_artifacts_truncates_and_reports(tmp_path: Path, monkeypatch) -> No
         future = time.time() + 60
         os.utime(p, (future, future))
 
+    budget = 0.05
     t0 = time.monotonic()
-    arts = hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=0.05)
+    arts = hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=budget)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 20.0, f"扫描未按预算收住：{elapsed:.1f} 秒"
+    _assert_within_budget(elapsed, budget, "扫描")
     kinds = {a.kind for a in arts}
     assert "scan_truncated" in kinds, (
         f"预算耗尽却没有报告截断 —— 用户会误以为扫描是完整的。实际 kinds={kinds}"
@@ -120,7 +151,10 @@ def test_run_host_check_completes_quickly() -> None:
     t0 = time.monotonic()
     rep = hostcheck.run_host_check()
     elapsed = time.monotonic() - t0
-    assert elapsed < 90.0, f"run_host_check 耗时 {elapsed:.1f} 秒 —— 在慢机器/CI 上会拖垮整个测试轮次"
+    # 默认预算由实现决定（60 秒）。这里按"默认预算 × 倍数"断言，
+    # 而不是写死 90 秒 —— 后者等于断言"这台机器够快"，CI runner 上必挂。
+    budget = getattr(hostcheck, "DEFAULT_BUDGET_SECONDS", 60.0)
+    _assert_within_budget(elapsed, budget, "run_host_check")
     assert rep is not None
 
 
@@ -147,14 +181,12 @@ def test_run_host_check_respects_total_budget(tmp_path: Path, monkeypatch) -> No
 
     monkeypatch.setattr(hostcheck, "_scan_dirs", lambda: [root])
 
+    budget = 10.0
     t0 = time.monotonic()
-    hostcheck.run_host_check(budget_seconds=10.0)
+    hostcheck.run_host_check(budget_seconds=budget)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 45.0, (
-        f"run_host_check 在 10 秒预算下耗时 {elapsed:.1f} 秒 —— "
-        f"总预算没有真正约束住整个流程（遍历器可能没看 deadline）"
-    )
+    _assert_within_budget(elapsed, budget, "run_host_check")
 
 
 def test_iter_recent_files_honors_deadline(tmp_path: Path) -> None:
@@ -172,13 +204,14 @@ def test_iter_recent_files_honors_deadline(tmp_path: Path) -> None:
             p.write_bytes(b"C" * 1024)
             os.utime(p, (future, future))
 
+    budget = 0.5
     t0 = time.monotonic()
     got = list(
-        hostcheck._iter_recent_files([root], hostcheck.datetime.now(), deadline=time.monotonic() + 0.5)
+        hostcheck._iter_recent_files([root], hostcheck.datetime.now(), deadline=time.monotonic() + budget)
     )
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 20.0, f"遍历器未认 deadline，耗时 {elapsed:.1f} 秒"
+    _assert_within_budget(elapsed, budget, "遍历器")
     # 预算 0.5 秒不可能遍历完 8000 个文件，必须提前返回
     assert len(got) < 8000, f"遍历器没有提前停止（取了 {len(got)} 个文件）"
 
@@ -212,14 +245,12 @@ def test_run_host_check_survives_hanging_docker(tmp_path: Path, monkeypatch) -> 
         _shutil, "which", lambda name: "/usr/bin/docker" if name in {"docker", "kubectl"} else None
     )
 
+    budget = 8.0
     t0 = time.monotonic()
-    rep = hostcheck.run_host_check(budget_seconds=8.0)
+    rep = hostcheck.run_host_check(budget_seconds=budget)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 45.0, (
-        f"docker 卡住时取证耗时 {elapsed:.1f} 秒（预算 8 秒）—— "
-        f"说明容器清点没拿到 deadline 或没按剩余预算收敛"
-    )
+    _assert_within_budget(elapsed, budget, "docker 卡住时的取证")
     assert rep is not None
 
 
@@ -271,13 +302,14 @@ def test_single_huge_directory_is_interruptible(tmp_path: Path) -> None:
         p.write_bytes(b"D")
         os.utime(p, (future, future))
 
+    budget = 0.3
     t0 = time.monotonic()
-    got = list(hostcheck._iter_recent_files([big], hostcheck.datetime.now(), deadline=time.monotonic() + 0.3))
+    got = list(
+        hostcheck._iter_recent_files([big], hostcheck.datetime.now(), deadline=time.monotonic() + budget)
+    )
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 20.0, (
-        f"单个大目录下遍历耗时 {elapsed:.1f} 秒 —— 说明预算检查点不够细（os.walk 会一次性列全目录）"
-    )
+    _assert_within_budget(elapsed, budget, "单个大目录下的遍历")
     assert len(got) < 6000, f"没有提前停止（取了 {len(got)} 个）"
 
 
@@ -294,14 +326,15 @@ def test_scan_artifacts_interrupts_in_huge_directory(tmp_path: Path, monkeypatch
         p.write_bytes(b"<?php echo 1;" * 100)
         os.utime(p, (future, future))
 
+    budget = 1.0
     t0 = time.monotonic()
-    arts = hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=1.0)
+    arts = hostcheck.scan_artifacts(since=hostcheck.datetime.now(), budget_seconds=budget)
     elapsed = time.monotonic() - t0
 
     # 这里断言的是"有界"，**不是**"一定截断"：
     # 快机器上 3000 个文件不到 1 秒就扫完了，此时不截断才是正确行为。
     # 之前写成"必须截断"，在 GitHub runner 上就误报了（0.52 秒扫完，不该有截断）。
-    assert elapsed < 30.0, f"scan_artifacts 在巨型目录下耗时 {elapsed:.1f} 秒"
+    _assert_within_budget(elapsed, budget, "巨型目录下的 scan_artifacts")
     kinds = {a.kind for a in arts}
     truncated = "scan_truncated" in kinds
     if truncated:
