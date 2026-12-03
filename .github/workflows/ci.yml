@@ -141,15 +141,13 @@ jobs:
             echo '```'
             cat ".ci-diagnostics/$DIAG_NAME.txt"
             echo '```'
-          } >> ".ci-diagnostics/$DIAG_NAME.txt"
-          cd .ci-diagnostics
-          git init -q
-          git config user.name "ci-diagnostics"
-          git config user.email "ci@users.noreply.github.com"
-          git add "$DIAG_NAME.txt"
-          git commit -q -m "ci 诊断: $DIAG_NAME (run ${{ github.run_number }})" || true
-          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" \
-            "HEAD:refs/heads/ci-diagnostics" || echo "推送失败（可能无写权限）"
+          } > ".ci-diagnostics/$DIAG_NAME.full.txt"
+          mv ".ci-diagnostics/$DIAG_NAME.full.txt" ".ci-diagnostics/$DIAG_NAME.txt"
+          # 用 REST API 上传而不是 git push（理由见 scripts/_ci_upload_diag.py）
+          env:
+            GITHUB_TOKEN: ${{ github.token }}
+            DIAG_NAME: ${{ matrix.os }}-py${{ matrix.python }}
+          run: python scripts/_ci_upload_diag.py ".ci-diagnostics/$DIAG_NAME.txt"
 
       - name: 失败时输出环境信息
         if: failure()
@@ -461,11 +459,7 @@ jobs:
             echo "### 服务日志"
             tail -60 /tmp/p2s.log || true
           } > ".ci-diagnostics/ui-gates.txt"
-          cd .ci-diagnostics
-          git init -q
-          git config user.name "ci-diagnostics"
-          git config user.email "ci@users.noreply.github.com"
-          git add ui-gates.txt
-          git commit -q -m "ci 诊断: ui-gates (run ${{ github.run_number }})" || true
-          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" \
-            "HEAD:refs/heads/ci-diagnostics" || echo "推送失败（可能无写权限）"
+          # 用 REST API 上传而不是 git push（理由见 scripts/_ci_upload_diag.py）
+          env:
+            GITHUB_TOKEN: ${{ github.token }}
+          run: python scripts/_ci_upload_diag.py .ci-diagnostics/ui-gates.txt
