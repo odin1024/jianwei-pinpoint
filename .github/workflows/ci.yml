@@ -122,7 +122,7 @@ jobs:
       #     git show origin/ci-diagnostics:<file>
       # 拿到完整原始输出。这在排查 CI-only 问题时是刚需 ——
       # 匿名可读的 check-run 注解只有一句 "exit code 1"。
-      - name: 失败诊断（推送到 ci-diagnostics 分支）
+      - name: 失败诊断（收集输出）
         if: failure()
         env:
           DIAG_NAME: test-${{ matrix.os }}-py${{ matrix.python }}
@@ -141,13 +141,16 @@ jobs:
             echo '```'
             cat ".ci-diagnostics/$DIAG_NAME.txt"
             echo '```'
-          } > ".ci-diagnostics/$DIAG_NAME.full.txt"
-          mv ".ci-diagnostics/$DIAG_NAME.full.txt" ".ci-diagnostics/$DIAG_NAME.txt"
-          # 用 REST API 上传而不是 git push（理由见 scripts/_ci_upload_diag.py）
-          env:
-            GITHUB_TOKEN: ${{ github.token }}
-            DIAG_NAME: ${{ matrix.os }}-py${{ matrix.python }}
-          run: python scripts/_ci_upload_diag.py ".ci-diagnostics/$DIAG_NAME.txt"
+          } > ".ci-diagnostics/$DIAG_NAME.with-header.txt"
+          mv ".ci-diagnostics/$DIAG_NAME.with-header.txt" ".ci-diagnostics/$DIAG_NAME.txt"
+
+      - name: 失败诊断（推送到 ci-diagnostics 分支）
+        if: failure()
+        # 用 REST API 上传而不是 git push（理由见 scripts/_ci_upload_diag.py）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DIAG_NAME: test-${{ matrix.os }}-py${{ matrix.python }}
+        run: python scripts/_ci_upload_diag.py ".ci-diagnostics/$DIAG_NAME.txt"
 
       - name: 失败时输出环境信息
         if: failure()
@@ -438,7 +441,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # 同样推回仓库（见 test job 的同名步骤的说明）
-      - name: 失败诊断（推送到 ci-diagnostics 分支）
+      - name: 失败诊断（收集输出）
         if: failure()
         run: |
           mkdir -p .ci-diagnostics
@@ -459,7 +462,10 @@ jobs:
             echo "### 服务日志"
             tail -60 /tmp/p2s.log || true
           } > ".ci-diagnostics/ui-gates.txt"
-          # 用 REST API 上传而不是 git push（理由见 scripts/_ci_upload_diag.py）
-          env:
-            GITHUB_TOKEN: ${{ github.token }}
-          run: python scripts/_ci_upload_diag.py .ci-diagnostics/ui-gates.txt
+
+      - name: 失败诊断（推送到 ci-diagnostics 分支）
+        if: failure()
+        # 用 REST API 上传而不是 git push（理由见 scripts/_ci_upload_diag.py）
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/_ci_upload_diag.py .ci-diagnostics/ui-gates.txt
