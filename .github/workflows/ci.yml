@@ -144,10 +144,16 @@ jobs:
           print(f"OK: wheel 含 {len(required)} 个必需文件 + {len(js)} 个 JS")
           PY
       - name: 干净虚拟环境安装并冒烟
+        # 必须装 `[console]` 额外依赖再测 import。
+        # 基础依赖只有 httpx；`p2s.console.app` 在模块顶层 import fastapi，
+        # 只装基础 wheel 会 ModuleNotFoundError —— 那样这条冒烟测的其实是
+        # "CLI 能用"，却给了"整个产品可用"的错觉。控制台才是主界面。
         run: |
           python -m venv /tmp/smoke
           /tmp/smoke/bin/python -m pip install -U pip
-          /tmp/smoke/bin/python -m pip install dist/*.whl
+          # extras 不能直接跟在 glob 后面（bash 会把它当成独立参数），先展开成变量
+          whl=$(ls dist/*.whl)
+          /tmp/smoke/bin/python -m pip install "${whl}[console]"
           # 装完必须能 import —— 这是"wheel 可用"的真实验证
           /tmp/smoke/bin/python -c "import p2s.console.app; import p2s.core.patchmarkers; print('import OK')"
           /tmp/smoke/bin/python -m p2s.cli --help > /dev/null && echo "CLI OK"

@@ -1,0 +1,168 @@
+name: Release
+
+# 只在推版本 tag 时触发。日常提交不进这里（CI 已经覆盖）。
+#
+# 为什么要单独一个工作流：
+#   之前仓库**没有任何版本 tag**，GitHub 首页右侧的 Releases 区块一直是空的 ——
+#   版本号只活在 pyproject / __init__ / CHANGELOG 里，对外完全不可见。
+#   访客看不到"这东西有没有在维护、最新版是哪个"，也没法下载带版本号的快照。
+#
+# 约定：tag 名 = `v` + 语义化版本（v1.7.0），且必须与包版本严格一致 ——
+#   不一致直接失败，避免出现 "tag v1.8.0 但 wheel 是 1.7.0" 这种事故。
+on:
+  push:
+    tags: ["v*"]
+
+# 发布需要写权限（创建 Release、上传附件）。仅本工作流授予，
+# 全局默认仍是 contents: read（见 ci.yml）。
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  release:
+    name: 构建并发布 · ubuntu · py3.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements.lock.txt
+
+      - name: 安装依赖
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements.lock.txt
+          pip install build
+          pip install -e . --no-deps
+
+      # ── 版本一致性：tag 名必须等于包版本 ──────────────────────────
+      # 发布最典型的翻车方式：改了代码忘了升版本，或者 tag 打错。
+      # 这里在**发布前**拦住，而不是让用户下载到一个版本号不符的包。
+      - name: 校验 tag 与包版本一致
+        run: |
+          python - <<'PY'
+          import os, sys
+          from p2s import __version__
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          want = "v" + __version__
+          print(f"tag={tag}  包版本={__version__}")
+          if tag != want:
+              sys.exit(f"tag 与包版本不一致：期望 {want}，实际 {tag}")
+          print("一致 OK")
+          PY
+
+      - name: 构建 wheel 与 sdist
+        run: python -m build --outdir dist
+
+      # ── 包数据校验：与 CI 的 build job 同一套断言 ────────────────
+      # 这些文件在**模块导入时**就被读取，缺任何一个都"装完即崩"。
+      # 发布附件必须过这一关 —— 用户下载的包坏了，比没有 Release 更糟。
+      - name: 校验 wheel 包数据完整
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          whl = glob.glob("dist/*.whl")
+          assert whl, "没有生成 wheel"
+          names = zipfile.ZipFile(whl[0]).namelist()
+          required = [
+              "p2s/core/data/markers.json",
+              "p2s/console/templates/app.css",
+              "p2s/console/templates/dashboard.html",
+              "p2s/console/templates/login.html",
+          ]
+          missing = [r for r in required if not any(n.endswith(r) for n in names)]
+          assert not missing, f"wheel 缺少包数据：{missing}"
+          js = [n for n in names if n.endswith(".js")]
+          assert len(js) >= 13, f"wheel 里的前端 JS 数量异常：{len(js)}"
+          print(f"OK: 含 {len(required)} 个必需文件 + {len(js)} 个 JS")
+          PY
+
+      - name: 干净虚拟环境安装冒烟
+        # 发布前**实际装一遍**：能 import、CLI 能跑，才算可用。
+        # 必须装 `[console]` 额外依赖 —— 基础依赖只有 httpx，
+        # 而 `p2s.console.app` 在模块顶层 import fastapi；只装基础 wheel
+        # 会 ModuleNotFoundError，那样测的只是 CLI，不是整个产品。
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/python -m pip install -U pip -q
+          whl=$(ls dist/*.whl)
+          /tmp/smoke/bin/python -m pip install "${whl}[console]" -q
+          /tmp/smoke/bin/python -c "import p2s.console.app; import p2s.core.patchmarkers; print('import OK')"
+          /tmp/smoke/bin/python -m p2s.cli --help > /dev/null && echo "CLI OK"
+
+      # ── 交付包：给客户的完整 zip 与仅源码 zip ────────────────────
+      # 项目的交付流程本来就要求跑 tools/package_release.py，
+      # 把它挂到 Release 上，客户就不用再从源码自己打。
+      # 注意输出目录要用 app/dist —— 与 wheel/sdist 同一处，
+      # 否则后面的附件通配符会漏掉（踩过：一个在根 dist、一个在 app/dist）。
+      - name: 生成交付包
+        working-directory: .            # 该脚本必须在仓库根运行
+        run: |
+          python tools/package_release.py --out app/dist
+
+      - name: 交付包改名（ASCII，便于脚本下载）
+        # 脚本产出的完整包名叫「见微Pinpoint-v1.7.0.zip」—— 中文名在下载
+        # URL 里会被百分号编码，自动化脚本用起来别扭。附件改用 ASCII 名，
+        # 中文名保留在 zip 内部的目录结构里。
+        working-directory: .
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          ver = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          dist = Path("app/dist")
+          for p in sorted(dist.glob("*.zip")):
+              target = None
+              if p.name.startswith("见微") or p.name.startswith("jianwei"):
+                  target = dist / f"jianwei-pinpoint-v{ver}-delivery.zip"
+              elif p.name.startswith("php2shell-sentinel"):
+                  target = dist / f"php2shell-sentinel-v{ver}-src.zip"
+              if target and p != target:
+                  p.rename(target)
+                  print(f"{p.name} -> {target.name}")
+          for p in sorted(dist.iterdir()):
+              print(f"  {p.name}  {p.stat().st_size // 1024} KB")
+          PY
+
+      # ── Release 正文：直接从 CHANGELOG 摘对应版本的章节 ──────────
+      # 不另写一份发布说明 —— 否则正文与 CHANGELOG 会各说各话。
+      # 提取逻辑在 app/scripts/release_notes.py（可本地跑、有单测），
+      # 不写在 heredoc 里 —— 那是最容易出错又最晚才发现的一环。
+      - name: 从 CHANGELOG 生成发布说明
+        run: python scripts/release_notes.py "${GITHUB_REF_NAME}" -o ../release-body.md
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "见微 Pinpoint v${{ github.ref_name }}"
+          body_path: release-body.md
+          # draft: false —— 关键。草稿不会出现在首页右侧的 Releases 区块，
+          # 等于什么都没发生。发布即公开。
+          draft: false
+          prerelease: false
+          files: |
+            app/dist/*.whl
+            app/dist/*.tar.gz
+            app/dist/*.zip
+
+      - name: 发布摘要
+        run: |
+          {
+            echo "### 已发布 ${{ github.ref_name }}"
+            echo ""
+            echo "| 附件 | 大小 |"
+            echo "|---|---|"
+            for f in dist/*.whl dist/*.tar.gz dist/*.zip; do
+              [ -f "$f" ] && echo "| \`$(basename "$f")\` | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

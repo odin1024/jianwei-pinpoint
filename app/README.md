@@ -143,7 +143,7 @@ python -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install -e ".[all]"
 
-# 4) 验证：52 个用例文件 + 静态检查
+# 4) 验证：53 个用例文件 + 静态检查
 python -m pytest
 python -m ruff check src tests scripts
 python -m p2s.cli rules
@@ -288,7 +288,7 @@ jianwei-pinpoint/app/
 │   │   ├── asset_store.py     #   资产台账（SQLite，自动从旧 JSON 迁移）
 │   │   └── ui_pages/          #   16 个页面的前端逻辑（无框架、零外部依赖）
 │   └── agent/                 # 主机侧只读 Agent
-├── tests/                     # 52 个用例文件
+├── tests/                     # 53 个用例文件
 ├── scripts/                   # 门禁与工具脚本
 │   ├── check_payload_literals.py  # 载荷字面量守护
 │   ├── check_visual.py            # 视觉规范门禁

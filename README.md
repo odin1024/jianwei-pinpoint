@@ -12,9 +12,11 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-1.6.8-black.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.7.0-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
+[![Release](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml/badge.svg)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml)
 
-[漏洞事实](#漏洞事实) · [核心能力](#核心能力) · [界面](#界面) · [判定口径](#判定口径) · [快速开始](#快速开始) · [架构](#架构)
+[下载最新版](https://github.com/odin1024/jianwei-pinpoint/releases/latest) ·
+[漏洞事实](#漏洞事实) · [核心能力](#核心能力) · [界面](#界面) · [判定口径](#判定口径) · [快速开始](#快速开始) · [架构](#架构) · [变更记录](CHANGELOG.md)
 
 <br>
 
@@ -128,7 +130,26 @@
 
 ## 快速开始
 
-### 方式一：Docker（推荐）
+### 方式一：下载预构建包
+
+每次发版都会在 [Releases](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
+附上 wheel、源码包和完整交付包。不想 clone 整个仓库时用这个：
+
+```bash
+# 从 Releases 页面下载 p2s-x.y.z-py3-none-any.whl 后
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+
+# 控制台依赖是可选组 [console]；只要 CLI 时可省略
+pip install "p2s-x.y.z-py3-none-any.whl[console]"
+
+export P2S_CONSOLE_PASSWORD='换成你自己的强口令'
+p2s serve --port 18080
+```
+
+> 附件由对应 tag 的源码构建，并已通过「包数据完整 + 干净环境安装冒烟」校验。
+> 基础依赖只有 `httpx`；Web 控制台需要 `[console]`（FastAPI / uvicorn / pydantic）。
+
+### 方式二：Docker（推荐用于正式部署）
 
 ```bash
 git clone https://github.com/odin1024/jianwei-pinpoint.git
@@ -142,7 +163,7 @@ docker compose up -d
 默认只发布到回环地址。需要让同事访问时，把 `docker-compose.yml` 里的端口改成
 `"18080:18080"`，并务必保留口令设置。
 
-### 方式二：源码运行
+### 方式三：源码运行
 
 ```bash
 git clone https://github.com/odin1024/jianwei-pinpoint.git
@@ -286,7 +307,7 @@ jianwei-pinpoint/
 │   │   │   └── report.py          #   JSON / Markdown / HTML 报告
 │   │   ├── console/               # Web 控制台（FastAPI + 16 个页面）
 │   │   └── agent/                 # 主机侧只读 Agent
-│   ├── tests/                     # 52 个用例文件
+│   ├── tests/                     # 53 个用例文件
 │   ├── scripts/                   # 门禁与工具脚本
 │   └── docs/                      # 部署 / 检测 / 架构 / 平台
 ├── docs/                          # 基准集、设计文档、截图
@@ -301,7 +322,7 @@ jianwei-pinpoint/
 
 | 门禁 | 覆盖什么 |
 |---|---|
-| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（52 个用例文件） |
+| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（53 个用例文件） |
 | **载荷字面量守护** | 源码与文档中不得出现完整 PHP 载荷 —— 否则工具自身会被客户杀毒拦截 |
 | **文档数字漂移** | 用例文件数、版本号、规则条数、版本徽章必须与代码一致 |
 | **响应式门禁** | 6 个视口 × 16 个页面 + 登录页；查横向溢出、内容裁切、矮视口下弹窗按钮可达性 |
@@ -327,6 +348,7 @@ make verify-ui               # 浏览器门禁（需先 make console）
 | [架构说明](app/docs/ARCHITECTURE.md) | 模块划分与数据流 |
 | [平台适配](app/docs/PLATFORMS.md) | 各发行版与 SAPI 的差异处理 |
 | [基准集](docs/BENCHMARK.md) | 准确率复现步骤与判断标准 |
+| [发版流程](docs/RELEASING.md) | 版本号同步的 4 处、tag 与 Release 自动化、常见翻车点 |
 | [变更记录](CHANGELOG.md) | 版本演进的唯一权威来源 |
 | [参与贡献](CONTRIBUTING.md) | 开发规范与门禁清单 |
 

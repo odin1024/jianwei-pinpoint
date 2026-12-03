@@ -281,7 +281,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
         from .console.app import app
     except ImportError as exc:
-        print(f'缺少 Web 控制台依赖，请先安装: pip install -e ".[console]"  ({exc})', file=sys.stderr)
+        # 控制台依赖是可选组（`[console]`）：只用 CLI 的人不该被迫装 FastAPI。
+        # 但提示给错命令等于没提示：源码目录里是 `-e ".[console]"`，
+        # 从 wheel 装的人则是 `"p2s[console]"` —— 两种情况都写清楚。
+        print(
+            "缺少 Web 控制台依赖。请按安装方式选择其一：\n"
+            '  · 源码目录：  pip install -e ".[console]"\n'
+            '  · 已装 wheel：pip install "p2s[console]"\n'
+            f"  （原始错误：{exc}）",
+            file=sys.stderr,
+        )
         return 2
     port = args.port
     if _port_in_use(args.host, port):
