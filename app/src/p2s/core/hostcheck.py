@@ -415,18 +415,43 @@ def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
         except Exception:
             changelog_hit = False
         # 二进制取证：构建时间 + 补丁标记库
-        # marker_hits 之前硬编码传 []，等于把整库标记当死代码 —— 现在真正取。
+        #
+        # 类型对齐（真实 bug，曾导致 CI 崩溃）：
+        #   patchmarkers.match_binary() 返回 {"hits": [标记 id 字符串], ...}，
+        #   而 binforensics.verdict() 期望的是 [{..., "meaning": ...}, ...] 这样的 dict 列表。
+        #   之前直接把 hits 传过去，verdict() 内部对每个元素调 h.get("meaning")
+        #   → 字符串没有 .get → AttributeError: 'str' object has no attribute 'get'。
+        #   之所以长期没暴露：这段只在**读到符合条件的 PHP 二进制**时才走到，
+        #   Windows 开发机基本读不到，CI runner 上才触发。
+        # 现在把 patchmarkers 的 verdict 直接用起来（它已经算好了 patched/unpatched），
+        # 同时把 id 列表转成 binforensics 认识的 dict 形态，两条路都保留。
         marker_hits: list[dict] = []
+        marker_verdict = ""
+        marker_evidence: list[str] = []
         try:
             blob = _read_binary_blob(path)
             if blob:
                 mr = patchmarkers.match_binary(blob)
-                marker_hits = list(mr.get("hits") or [])
+                marker_verdict = str(mr.get("verdict") or "")
+                marker_evidence = [str(e) for e in (mr.get("evidence") or [])]
+                marker_hits = patchmarkers.hits_to_meanings(mr.get("hits") or [])
         except Exception:
             marker_hits = []
         b_status, b_reason = binforensics.verdict(
             ver, build.get("build_time"), bool(changelog_hit), marker_hits
         )
+        # patchmarkers 库比 binforensics 的更完整（含"旧串应消失"这类双向标记），
+        # 它的结论优先 —— 但只在它给出确定结论时。
+        if marker_verdict == "patched" and b_status != "patched":
+            b_status = "patched"
+            b_reason = "二进制命中补丁标记：" + (
+                marker_evidence[0] if marker_evidence else "标记库判定已修复"
+            )
+        elif marker_verdict == "unpatched" and b_status != "vulnerable":
+            b_status = "vulnerable"
+            b_reason = "二进制命中未修复标记：" + (
+                marker_evidence[0] if marker_evidence else "标记库判定未修复"
+            )
         # 二进制证据比版本号更硬：它说"必然不含修复"时，采纳它
         if b_status == "vulnerable" and v.status != "vulnerable":
             v_status, v_reason = "vulnerable", b_reason

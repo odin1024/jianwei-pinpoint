@@ -203,12 +203,22 @@ def verdict(
     """把二进制证据与版本/changelog 合成结论（供 hostcheck 使用）。
 
     优先级：changelog（发行版回移）> 补丁标记 > 构建时间 > 版本号。
+
+    marker_hits 的元素应当是 dict（含 "meaning"）。但历史上调用方传过
+    **字符串 id 列表**（patchmarkers.match_binary 的 hits 就是 id 列表），
+    导致这里对字符串调 `.get("meaning")` → AttributeError。
+    那个 bug 在 CI 上崩了多轮（本地读不到二进制，几乎遇不到）。
+
+    所以这里对元素类型做防御：非 dict 一律跳过，不让一个类型不匹配
+    把整条取证链路带崩 —— 取证工具在异常路径上应该"少给结论"，
+    而不是"给 500"。
     """
     if changelog_hit:
         return "patched", "包 changelog 命中 CVE，判定已回移补丁"
-    if any(h.get("meaning") == "patched" for h in marker_hits):
+    meanings = [h.get("meaning") for h in (marker_hits or []) if isinstance(h, dict)]
+    if "patched" in meanings:
         return "patched", "二进制命中补丁标记"
-    if any(h.get("meaning") == "vulnerable" for h in marker_hits):
+    if "vulnerable" in meanings:
         return "vulnerable", "二进制命中未修复标记"
     before = built_before_fix(build_time)
     if before is True:

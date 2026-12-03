@@ -69,6 +69,42 @@ def verify_matrix() -> dict:
     return dict(load().get("verification_matrix") or {})
 
 
+def hits_to_meanings(hits: list[str]) -> list[dict]:
+    """把命中的标记 id 转成 binforensics 认识的 [{..., "meaning": ...}] 形态。
+
+    为什么需要这个转换
+    ------------------
+    两套标记库的返回结构不同：
+      · `match_binary()` 返回 ``{"hits": [标记 id 字符串], ...}``
+      · `binforensics.verdict()` 期望 ``[{"id":…, "meaning": "patched"}, ...]``
+
+    之前 hostcheck 直接把前者传过去，verdict() 内部对元素调 `.get("meaning")`
+    → 字符串没有 `.get` → AttributeError（CI 上必崩，本地基本遇不到）。
+
+    这里做显式转换，语义按标记的 `verdict_if_present` 映射：
+      · `patched`    → meaning="patched"
+      · `unpatched`  → meaning="vulnerable"
+      · 其它/未知    → meaning="unknown"
+    """
+    out: list[dict] = []
+    for hid in hits or []:
+        if not isinstance(hid, str):
+            continue
+        meaning = "unknown"
+        note = ""
+        for m in markers():
+            if m.get("id") == hid:
+                vip = str(m.get("verdict_if_present") or "")
+                if vip == "patched":
+                    meaning = "patched"
+                elif vip in ("unpatched", "vulnerable"):
+                    meaning = "vulnerable"
+                note = str(m.get("why") or "")
+                break
+        out.append({"id": hid, "meaning": meaning, "note": note})
+    return out
+
+
 def match_binary(blob: bytes) -> dict:
     """在二进制内容里查找标记。
 
