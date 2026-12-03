@@ -1,0 +1,446 @@
+........................................................................ [  9%]
+...................................................s.................... [ 19%]
+........................................................................ [ 29%]
+........................................................................ [ 39%]
+......................Fs.......FF.F..................................... [ 49%]
+........................................................................ [ 58%]
+........................................................................ [ 68%]
+........................................................................ [ 78%]
+........................................................................ [ 88%]
+........................................................................ [ 98%]
+.............                                                            [100%]
+================================== FAILURES ===================================
+______________________ test_host_job_runs_to_completion _______________________
+
+client = <starlette.testclient.TestClient object at 0x000002664E4A9650>
+
+    def test_host_job_runs_to_completion(client) -> None:
+        """\u53d1\u8d77\u4e00\u6b21\u672c\u5730\u53d6\u8bc1\uff0c\u5fc5\u987b\u8dd1\u5b8c\u4e14\u4e0d\u62a5\u9519\u3002"""
+        r = client.post("/api/jobs", json={"kind": "host"})
+        assert r.status_code == 200, r.text
+        job_id = r.json()["id"]
+    
+        job = _await_job(client, job_id)
+    
+>       assert job.get("state") == "done", f"\u4efb\u52a1\u672a\u5b8c\u6210\uff1astate={job.get('state')} error={job.get('error')}"
+E       AssertionError: \u4efb\u52a1\u672a\u5b8c\u6210\uff1astate=failed error=AttributeError: 'str' object has no attribute 'get'
+E       assert 'failed' == 'done'
+E         
+E         - done
+E         + failed
+
+tests\test_host_job.py:60: AssertionError
+____________________ test_run_host_check_completes_quickly ____________________
+
+    def test_run_host_check_completes_quickly() -> None:
+        """\u6574\u4f53\u672c\u5730\u53d6\u8bc1\u5fc5\u987b\u5728\u5408\u7406\u65f6\u95f4\u5185\u5b8c\u6210\uff08\u542b\u5bb9\u5668/K8s \u6e05\u70b9\uff09\u3002"""
+        t0 = time.monotonic()
+>       rep = hostcheck.run_host_check()
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_hostcheck_perf.py:152: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+deep = True, budget_seconds = 60.0
+
+    def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
+        """\u6267\u884c\u5b8c\u6574\u7684\u672c\u5730\u53d6\u8bc1\u3002
+    
+        budget_seconds \u662f**\u603b**\u65f6\u95f4\u9884\u7b97\uff1a\u53d6\u8bc1\u6d89\u53ca\u78c1\u76d8\u904d\u5386\u3001\u54c8\u5e0c\u3001\u8fdb\u7a0b/\u8fde\u63a5\u679a\u4e3e\uff0c
+        \u6bcf\u4e00\u6b65\u90fd\u53ef\u80fd\u56e0\u4e3a\u76ee\u6807\u673a\u5668\u89c4\u6a21\u800c\u81a8\u80c0\u3002\u5fc5\u987b\u6709\u603b\u4e0a\u754c\uff0c
+        \u5426\u5219\u5728\u6162\u673a\u5668/CI runner \u4e0a\u8fd9\u4e2a\u4efb\u52a1\u4f1a\u4e00\u76f4\u6302\u7740\u3002
+        """
+        rep = HostReport(
+            hostname=platform.node(),
+            platform=f"{platform.system()} {platform.machine()}",
+            platform_release=platform.release(),
+            checked_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        deadline = time.monotonic() + budget_seconds
+    
+        def _left() -> float:
+            """\u5269\u4f59\u9884\u7b97\uff08\u79d2\uff09\u3002\u4e3a\u8d1f\u8868\u793a\u5df2\u7ecf\u8d85\u65f6\u3002"""
+            return deadline - time.monotonic()
+    
+        def _skip(stage: str) -> None:
+            rep.errors.append(f"{stage} \u5df2\u8df3\u8fc7\uff1a\u672c\u6b21\u53d6\u8bc1\u5df2\u8fbe {budget_seconds:.0f} \u79d2\u603b\u9884\u7b97\uff08\u8be5\u6b65\u9aa4\u7ed3\u679c\u4e0d\u5b8c\u6574\uff09")
+    
+>       installs, errors = enumerate_php_installs()
+                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+src\p2s\core\hostcheck.py:790: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
+        """\u6e05\u70b9\u4e3b\u673a\u4e0a\u7684 PHP \u5b89\u88c5\u70b9\u3002"""
+        installs: list[PhpInstall] = []
+        errors: list[str] = []
+        default = shutil.which("php")
+    
+        for path in _candidate_php_paths():
+            ver = _php_version(path)
+            if not ver:
+                continue
+            sapi = _php_sapi(path)
+            v = classify(ver)
+            # M5 \u4e8c\u8fdb\u5236\u53d6\u8bc1\uff1a\u6784\u5efa\u65f6\u95f4\u662f\u4e0d\u53ef\u4f2a\u9020\u7684\u8bc1\u636e\uff08\u7248\u672c\u53f7\u53ef\u4ee5\u6539\uff0c\u7f16\u8bd1\u65f6\u95f4\u6539\u4e0d\u4e86\uff09
+            build = {}
+            try:
+                import os as _os
+    
+                real = _os.path.realpath(path)
+                build = binforensics.probe_binary(real)
+                if not build.get("build_time") and build.get("kind") == "pe":
+                    # Windows \u7684 php.exe \u53ef\u80fd\u7531\u5305\u88c5\u5668\u542f\u52a8\uff0c\u518d\u8bd5\u540c\u76ee\u5f55\u7684 php.exe
+                    build = binforensics.probe_binary(path)
+            except Exception:
+                build = {}
+            # \u5305 changelog \u662f\u5426\u547d\u4e2d CVE\uff1a\u53d1\u884c\u7248\u56de\u79fb\u8865\u4e01\u7684\u552f\u4e00\u53ef\u9760\u4fe1\u53f7\u3002
+            # \u4e4b\u524d\u5199\u6210 getattr(v, "changelog_hit", False)\uff0c\u800c v \u662f versions.Verdict
+            # dataclass \u2014\u2014 \u6839\u672c\u6ca1\u6709\u8fd9\u4e2a\u5b57\u6bb5\uff0cgetattr \u6052\u4e3a False\uff0c
+            # \u5bfc\u81f4 binforensics.verdict() \u552f\u4e00\u80fd\u8fd4\u56de "patched" \u7684\u5206\u652f\u6c38\u8fdc\u8d70\u4e0d\u5230\u3002
+            changelog_hit = False
+            try:
+                changelog_hit = bool(_changelog_hit_for(path))
+            except Exception:
+                changelog_hit = False
+            # \u4e8c\u8fdb\u5236\u53d6\u8bc1\uff1a\u6784\u5efa\u65f6\u95f4 + \u8865\u4e01\u6807\u8bb0\u5e93
+            # marker_hits \u4e4b\u524d\u786c\u7f16\u7801\u4f20 []\uff0c\u7b49\u4e8e\u628a\u6574\u5e93\u6807\u8bb0\u5f53\u6b7b\u4ee3\u7801 \u2014\u2014 \u73b0\u5728\u771f\u6b63\u53d6\u3002
+            marker_hits: list[dict] = []
+            try:
+                blob = _read_binary_blob(path)
+                if blob:
+                    mr = patchmarkers.match_binary(blob)
+                    marker_hits = list(mr.get("hits") or [])
+            except Exception:
+                marker_hits = []
+>           b_status, b_reason = binforensics.verdict(
+                ver, build.get("build_time"), bool(changelog_hit), marker_hits
+            )
+
+src\p2s\core\hostcheck.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+version = '8.5.13', build_time = '2026-11-18T01:07:35+00:00'
+changelog_hit = False, marker_hits = ['MK-OOM-MSG-2']
+
+    def verdict(
+        version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+    ) -> tuple[str, str]:
+        """\u628a\u4e8c\u8fdb\u5236\u8bc1\u636e\u4e0e\u7248\u672c/changelog \u5408\u6210\u7ed3\u8bba\uff08\u4f9b hostcheck \u4f7f\u7528\uff09\u3002
+    
+        \u4f18\u5148\u7ea7\uff1achangelog\uff08\u53d1\u884c\u7248\u56de\u79fb\uff09> \u8865\u4e01\u6807\u8bb0 > \u6784\u5efa\u65f6\u95f4 > \u7248\u672c\u53f7\u3002
+        """
+        if changelog_hit:
+            return "patched", "\u5305 changelog \u547d\u4e2d CVE\uff0c\u5224\u5b9a\u5df2\u56de\u79fb\u8865\u4e01"
+>       if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src\p2s\core\binforensics.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+.0 = <list_iterator object at 0x000002664ECDAAD0>
+
+>   if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^
+E   AttributeError: 'str' object has no attribute 'get'
+
+src\p2s\core\binforensics.py:209: AttributeError
+__________________ test_run_host_check_respects_total_budget __________________
+
+tmp_path = WindowsPath('C:/Users/runneradmin/AppData/Local/Temp/pytest-of-runneradmin/pytest-1/test_run_host_check_respects_t0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002664DCBB150>
+
+    def test_run_host_check_respects_total_budget(tmp_path: Path, monkeypatch) -> None:
+        """\u6574\u4f53\u53d6\u8bc1\u5fc5\u987b\u53d7**\u603b\u9884\u7b97**\u7ea6\u675f\uff0c\u4e0d\u662f\u53ea\u6709\u75d5\u8ff9\u626b\u63cf\u53d7\u7ea6\u675f\u3002
+    
+        \u771f\u5b9e\u4e8b\u6545\uff1aGitHub runner \u4e0a run_host_check \u8d85\u8fc7 120 \u79d2\uff0c
+        \u628a test_host_job \u7684\u7b49\u5f85\u5faa\u73af\u4e00\u8d77\u62d6\u5230\u8d85\u65f6\uff08\u8fde\u6302 4 \u8f6e CI\uff09\u3002
+        \u5f53\u65f6\u53ea\u6709 scan_artifacts \u6709\u9884\u7b97\uff0c\u800c\u78c1\u76d8\u904d\u5386\u672c\u8eab\uff08os.walk \u5927\u76ee\u5f55\u6811\uff09
+        \u5c31\u80fd\u5403\u6389\u7edd\u5927\u90e8\u5206\u65f6\u95f4 \u2014\u2014 \u904d\u5386\u5668\u4e5f\u5fc5\u987b\u770b deadline\u3002
+        """
+        import os
+    
+        # \u9020\u4e00\u4e2a"runner \u89c4\u6a21"\u7684\u76ee\u5f55\uff1a\u591a\u5c42 + \u5927\u91cf\u8fd1\u671f\u6587\u4ef6
+        root = tmp_path / "opt" / "a" / "b" / "c"
+        root.mkdir(parents=True)
+        future = time.time() + 600
+        for i in range(1200):
+            d = root / f"d{i % 40}"
+            d.mkdir(exist_ok=True)
+            p = d / f"f{i}.txt"
+            p.write_bytes(b"B" * 4096)
+            os.utime(p, (future, future))
+    
+        monkeypatch.setattr(hostcheck, "_scan_dirs", lambda: [root])
+    
+        budget = 10.0
+        t0 = time.monotonic()
+>       hostcheck.run_host_check(budget_seconds=budget)
+
+tests\test_hostcheck_perf.py:186: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+deep = True, budget_seconds = 10.0
+
+    def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
+        """\u6267\u884c\u5b8c\u6574\u7684\u672c\u5730\u53d6\u8bc1\u3002
+    
+        budget_seconds \u662f**\u603b**\u65f6\u95f4\u9884\u7b97\uff1a\u53d6\u8bc1\u6d89\u53ca\u78c1\u76d8\u904d\u5386\u3001\u54c8\u5e0c\u3001\u8fdb\u7a0b/\u8fde\u63a5\u679a\u4e3e\uff0c
+        \u6bcf\u4e00\u6b65\u90fd\u53ef\u80fd\u56e0\u4e3a\u76ee\u6807\u673a\u5668\u89c4\u6a21\u800c\u81a8\u80c0\u3002\u5fc5\u987b\u6709\u603b\u4e0a\u754c\uff0c
+        \u5426\u5219\u5728\u6162\u673a\u5668/CI runner \u4e0a\u8fd9\u4e2a\u4efb\u52a1\u4f1a\u4e00\u76f4\u6302\u7740\u3002
+        """
+        rep = HostReport(
+            hostname=platform.node(),
+            platform=f"{platform.system()} {platform.machine()}",
+            platform_release=platform.release(),
+            checked_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        deadline = time.monotonic() + budget_seconds
+    
+        def _left() -> float:
+            """\u5269\u4f59\u9884\u7b97\uff08\u79d2\uff09\u3002\u4e3a\u8d1f\u8868\u793a\u5df2\u7ecf\u8d85\u65f6\u3002"""
+            return deadline - time.monotonic()
+    
+        def _skip(stage: str) -> None:
+            rep.errors.append(f"{stage} \u5df2\u8df3\u8fc7\uff1a\u672c\u6b21\u53d6\u8bc1\u5df2\u8fbe {budget_seconds:.0f} \u79d2\u603b\u9884\u7b97\uff08\u8be5\u6b65\u9aa4\u7ed3\u679c\u4e0d\u5b8c\u6574\uff09")
+    
+>       installs, errors = enumerate_php_installs()
+                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+src\p2s\core\hostcheck.py:790: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
+        """\u6e05\u70b9\u4e3b\u673a\u4e0a\u7684 PHP \u5b89\u88c5\u70b9\u3002"""
+        installs: list[PhpInstall] = []
+        errors: list[str] = []
+        default = shutil.which("php")
+    
+        for path in _candidate_php_paths():
+            ver = _php_version(path)
+            if not ver:
+                continue
+            sapi = _php_sapi(path)
+            v = classify(ver)
+            # M5 \u4e8c\u8fdb\u5236\u53d6\u8bc1\uff1a\u6784\u5efa\u65f6\u95f4\u662f\u4e0d\u53ef\u4f2a\u9020\u7684\u8bc1\u636e\uff08\u7248\u672c\u53f7\u53ef\u4ee5\u6539\uff0c\u7f16\u8bd1\u65f6\u95f4\u6539\u4e0d\u4e86\uff09
+            build = {}
+            try:
+                import os as _os
+    
+                real = _os.path.realpath(path)
+                build = binforensics.probe_binary(real)
+                if not build.get("build_time") and build.get("kind") == "pe":
+                    # Windows \u7684 php.exe \u53ef\u80fd\u7531\u5305\u88c5\u5668\u542f\u52a8\uff0c\u518d\u8bd5\u540c\u76ee\u5f55\u7684 php.exe
+                    build = binforensics.probe_binary(path)
+            except Exception:
+                build = {}
+            # \u5305 changelog \u662f\u5426\u547d\u4e2d CVE\uff1a\u53d1\u884c\u7248\u56de\u79fb\u8865\u4e01\u7684\u552f\u4e00\u53ef\u9760\u4fe1\u53f7\u3002
+            # \u4e4b\u524d\u5199\u6210 getattr(v, "changelog_hit", False)\uff0c\u800c v \u662f versions.Verdict
+            # dataclass \u2014\u2014 \u6839\u672c\u6ca1\u6709\u8fd9\u4e2a\u5b57\u6bb5\uff0cgetattr \u6052\u4e3a False\uff0c
+            # \u5bfc\u81f4 binforensics.verdict() \u552f\u4e00\u80fd\u8fd4\u56de "patched" \u7684\u5206\u652f\u6c38\u8fdc\u8d70\u4e0d\u5230\u3002
+            changelog_hit = False
+            try:
+                changelog_hit = bool(_changelog_hit_for(path))
+            except Exception:
+                changelog_hit = False
+            # \u4e8c\u8fdb\u5236\u53d6\u8bc1\uff1a\u6784\u5efa\u65f6\u95f4 + \u8865\u4e01\u6807\u8bb0\u5e93
+            # marker_hits \u4e4b\u524d\u786c\u7f16\u7801\u4f20 []\uff0c\u7b49\u4e8e\u628a\u6574\u5e93\u6807\u8bb0\u5f53\u6b7b\u4ee3\u7801 \u2014\u2014 \u73b0\u5728\u771f\u6b63\u53d6\u3002
+            marker_hits: list[dict] = []
+            try:
+                blob = _read_binary_blob(path)
+                if blob:
+                    mr = patchmarkers.match_binary(blob)
+                    marker_hits = list(mr.get("hits") or [])
+            except Exception:
+                marker_hits = []
+>           b_status, b_reason = binforensics.verdict(
+                ver, build.get("build_time"), bool(changelog_hit), marker_hits
+            )
+
+src\p2s\core\hostcheck.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+version = '8.5.13', build_time = '2026-11-18T01:07:35+00:00'
+changelog_hit = False, marker_hits = ['MK-OOM-MSG-2']
+
+    def verdict(
+        version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+    ) -> tuple[str, str]:
+        """\u628a\u4e8c\u8fdb\u5236\u8bc1\u636e\u4e0e\u7248\u672c/changelog \u5408\u6210\u7ed3\u8bba\uff08\u4f9b hostcheck \u4f7f\u7528\uff09\u3002
+    
+        \u4f18\u5148\u7ea7\uff1achangelog\uff08\u53d1\u884c\u7248\u56de\u79fb\uff09> \u8865\u4e01\u6807\u8bb0 > \u6784\u5efa\u65f6\u95f4 > \u7248\u672c\u53f7\u3002
+        """
+        if changelog_hit:
+            return "patched", "\u5305 changelog \u547d\u4e2d CVE\uff0c\u5224\u5b9a\u5df2\u56de\u79fb\u8865\u4e01"
+>       if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src\p2s\core\binforensics.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+.0 = <list_iterator object at 0x000002664EA960E0>
+
+>   if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^
+E   AttributeError: 'str' object has no attribute 'get'
+
+src\p2s\core\binforensics.py:209: AttributeError
+_________________ test_run_host_check_survives_hanging_docker _________________
+
+tmp_path = WindowsPath('C:/Users/runneradmin/AppData/Local/Temp/pytest-of-runneradmin/pytest-1/test_run_host_check_survives_h0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000002664E9F9F90>
+
+    def test_run_host_check_survives_hanging_docker(tmp_path: Path, monkeypatch) -> None:
+        """docker/kubectl \u5361\u4f4f\u65f6\uff0c\u53d6\u8bc1\u4ecd\u5fc5\u987b\u5728\u603b\u9884\u7b97\u5185\u6536\u5de5\u3002
+    
+        \u771f\u5b9e\u4e8b\u6545\uff08CI \u7b2c 7 \u8f6e\uff09\uff1aGitHub runner \u4e0a\u88c5\u4e86 docker CLI \u4f46 daemon \u6ca1\u8d77\uff0c
+        docker \u5ba2\u6237\u7aef\u4f1a\u53cd\u590d\u91cd\u8fde\uff0c\u5355\u4e2a\u547d\u4ee4\u5c31\u80fd\u8017\u6389\u5341\u51e0\u79d2\uff1b\u5bb9\u5668\u591a\u65f6\u7ebf\u6027\u7d2f\u52a0\u3002
+        `run_host_check` \u7684\u9884\u7b97\u5f53\u65f6\u53ea\u8986\u76d6\u78c1\u76d8\u626b\u63cf\uff0c\u6ca1\u8986\u76d6\u8fd9\u6bb5\u5916\u90e8\u547d\u4ee4\uff0c
+        \u4e8e\u662f\u6574\u4f53\u8017\u65f6 >120 \u79d2\uff0c\u4e24\u4e2a\u7528\u4f8b\u88ab pytest-timeout \u5224\u6b7b\u3002
+        """
+        import shutil as _shutil
+        import subprocess
+    
+        monkeypatch.setattr(hostcheck, "_scan_dirs", lambda: [tmp_path])
+    
+        # \u6a21\u62df"docker \u547d\u4ee4\u4f1a\u6302\u4f4f"\uff1a\u4efb\u4f55 docker/kubectl \u8c03\u7528\u90fd\u7761\u6ee1\u6574\u4e2a timeout
+        real_run = subprocess.run
+    
+        def fake_run(cmd, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+            if isinstance(cmd, (list, tuple)) and cmd and str(cmd[0]) in {"docker", "kubectl"}:
+                tmo = float(kwargs.get("timeout") or 5.0)
+                time.sleep(tmo)
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=tmo)
+            return real_run(cmd, *args, **kwargs)
+    
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        # \u8ba9\u5bb9\u5668\u626b\u63cf\u8ba4\u4e3a docker \u53ef\u7528\uff0c\u4ece\u800c\u771f\u7684\u8d70\u5230\u5916\u90e8\u547d\u4ee4
+        monkeypatch.setattr(
+            _shutil, "which", lambda name: "/usr/bin/docker" if name in {"docker", "kubectl"} else None
+        )
+    
+        budget = 8.0
+        t0 = time.monotonic()
+>       rep = hostcheck.run_host_check(budget_seconds=budget)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_hostcheck_perf.py:250: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+deep = True, budget_seconds = 8.0
+
+    def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
+        """\u6267\u884c\u5b8c\u6574\u7684\u672c\u5730\u53d6\u8bc1\u3002
+    
+        budget_seconds \u662f**\u603b**\u65f6\u95f4\u9884\u7b97\uff1a\u53d6\u8bc1\u6d89\u53ca\u78c1\u76d8\u904d\u5386\u3001\u54c8\u5e0c\u3001\u8fdb\u7a0b/\u8fde\u63a5\u679a\u4e3e\uff0c
+        \u6bcf\u4e00\u6b65\u90fd\u53ef\u80fd\u56e0\u4e3a\u76ee\u6807\u673a\u5668\u89c4\u6a21\u800c\u81a8\u80c0\u3002\u5fc5\u987b\u6709\u603b\u4e0a\u754c\uff0c
+        \u5426\u5219\u5728\u6162\u673a\u5668/CI runner \u4e0a\u8fd9\u4e2a\u4efb\u52a1\u4f1a\u4e00\u76f4\u6302\u7740\u3002
+        """
+        rep = HostReport(
+            hostname=platform.node(),
+            platform=f"{platform.system()} {platform.machine()}",
+            platform_release=platform.release(),
+            checked_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        deadline = time.monotonic() + budget_seconds
+    
+        def _left() -> float:
+            """\u5269\u4f59\u9884\u7b97\uff08\u79d2\uff09\u3002\u4e3a\u8d1f\u8868\u793a\u5df2\u7ecf\u8d85\u65f6\u3002"""
+            return deadline - time.monotonic()
+    
+        def _skip(stage: str) -> None:
+            rep.errors.append(f"{stage} \u5df2\u8df3\u8fc7\uff1a\u672c\u6b21\u53d6\u8bc1\u5df2\u8fbe {budget_seconds:.0f} \u79d2\u603b\u9884\u7b97\uff08\u8be5\u6b65\u9aa4\u7ed3\u679c\u4e0d\u5b8c\u6574\uff09")
+    
+>       installs, errors = enumerate_php_installs()
+                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+src\p2s\core\hostcheck.py:790: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
+        """\u6e05\u70b9\u4e3b\u673a\u4e0a\u7684 PHP \u5b89\u88c5\u70b9\u3002"""
+        installs: list[PhpInstall] = []
+        errors: list[str] = []
+        default = shutil.which("php")
+    
+        for path in _candidate_php_paths():
+            ver = _php_version(path)
+            if not ver:
+                continue
+            sapi = _php_sapi(path)
+            v = classify(ver)
+            # M5 \u4e8c\u8fdb\u5236\u53d6\u8bc1\uff1a\u6784\u5efa\u65f6\u95f4\u662f\u4e0d\u53ef\u4f2a\u9020\u7684\u8bc1\u636e\uff08\u7248\u672c\u53f7\u53ef\u4ee5\u6539\uff0c\u7f16\u8bd1\u65f6\u95f4\u6539\u4e0d\u4e86\uff09
+            build = {}
+            try:
+                import os as _os
+    
+                real = _os.path.realpath(path)
+                build = binforensics.probe_binary(real)
+                if not build.get("build_time") and build.get("kind") == "pe":
+                    # Windows \u7684 php.exe \u53ef\u80fd\u7531\u5305\u88c5\u5668\u542f\u52a8\uff0c\u518d\u8bd5\u540c\u76ee\u5f55\u7684 php.exe
+                    build = binforensics.probe_binary(path)
+            except Exception:
+                build = {}
+            # \u5305 changelog \u662f\u5426\u547d\u4e2d CVE\uff1a\u53d1\u884c\u7248\u56de\u79fb\u8865\u4e01\u7684\u552f\u4e00\u53ef\u9760\u4fe1\u53f7\u3002
+            # \u4e4b\u524d\u5199\u6210 getattr(v, "changelog_hit", False)\uff0c\u800c v \u662f versions.Verdict
+            # dataclass \u2014\u2014 \u6839\u672c\u6ca1\u6709\u8fd9\u4e2a\u5b57\u6bb5\uff0cgetattr \u6052\u4e3a False\uff0c
+            # \u5bfc\u81f4 binforensics.verdict() \u552f\u4e00\u80fd\u8fd4\u56de "patched" \u7684\u5206\u652f\u6c38\u8fdc\u8d70\u4e0d\u5230\u3002
+            changelog_hit = False
+            try:
+                changelog_hit = bool(_changelog_hit_for(path))
+            except Exception:
+                changelog_hit = False
+            # \u4e8c\u8fdb\u5236\u53d6\u8bc1\uff1a\u6784\u5efa\u65f6\u95f4 + \u8865\u4e01\u6807\u8bb0\u5e93
+            # marker_hits \u4e4b\u524d\u786c\u7f16\u7801\u4f20 []\uff0c\u7b49\u4e8e\u628a\u6574\u5e93\u6807\u8bb0\u5f53\u6b7b\u4ee3\u7801 \u2014\u2014 \u73b0\u5728\u771f\u6b63\u53d6\u3002
+            marker_hits: list[dict] = []
+            try:
+                blob = _read_binary_blob(path)
+                if blob:
+                    mr = patchmarkers.match_binary(blob)
+                    marker_hits = list(mr.get("hits") or [])
+            except Exception:
+                marker_hits = []
+>           b_status, b_reason = binforensics.verdict(
+                ver, build.get("build_time"), bool(changelog_hit), marker_hits
+            )
+
+src\p2s\core\hostcheck.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+version = '8.5.13', build_time = '2026-11-18T01:07:35+00:00'
+changelog_hit = False, marker_hits = ['MK-OOM-MSG-2']
+
+    def verdict(
+        version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+    ) -> tuple[str, str]:
+        """\u628a\u4e8c\u8fdb\u5236\u8bc1\u636e\u4e0e\u7248\u672c/changelog \u5408\u6210\u7ed3\u8bba\uff08\u4f9b hostcheck \u4f7f\u7528\uff09\u3002
+    
+        \u4f18\u5148\u7ea7\uff1achangelog\uff08\u53d1\u884c\u7248\u56de\u79fb\uff09> \u8865\u4e01\u6807\u8bb0 > \u6784\u5efa\u65f6\u95f4 > \u7248\u672c\u53f7\u3002
+        """
+        if changelog_hit:
+            return "patched", "\u5305 changelog \u547d\u4e2d CVE\uff0c\u5224\u5b9a\u5df2\u56de\u79fb\u8865\u4e01"
+>       if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src\p2s\core\binforensics.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+.0 = <list_iterator object at 0x000002664EAB4A90>
+
+>   if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^
+E   AttributeError: 'str' object has no attribute 'get'
+
+src\p2s\core\binforensics.py:209: AttributeError
+============================== warnings summary ===============================
+C:\hostedtoolcache\windows\Python\3.11.9\x64\Lib\site-packages\fastapi\testclient.py:1
+  C:\hostedtoolcache\windows\Python\3.11.9\x64\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_host_job.py::test_host_job_runs_to_completion - AssertionError: \u4efb\u52a1\u672a\u5b8c\u6210\uff1astate=failed error=AttributeError: 'str' object has no attribute 'get'\nassert 'failed' == 'done'\n  \n  - done\n  + failed
+FAILED tests/test_hostcheck_perf.py::test_run_host_check_completes_quickly - AttributeError: 'str' object has no attribute 'get'
+FAILED tests/test_hostcheck_perf.py::test_run_host_check_respects_total_budget - AttributeError: 'str' object has no attribute 'get'
+FAILED tests/test_hostcheck_perf.py::test_run_host_check_survives_hanging_docker - AttributeError: 'str' object has no attribute 'get'
