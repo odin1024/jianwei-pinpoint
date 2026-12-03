@@ -33,6 +33,139 @@
 
 ---
 
+## [1.7.1] - 2026-12-04
+
+主题：**修掉 CI 连挂 9 轮暴露的四个真缺陷 + 建立可复现的发版机制**
+
+1.7.0 发布后，CI 从第 17 轮起**连续 9 轮全红**，而本地全绿。本轮定位到
+四个独立根因，全部修复；CI 第 28 轮首次全绿。
+
+### 一、修复
+
+#### 1. 二进制补丁标记的类型契约错配（**CI 连挂的真正根因**）
+
+    AttributeError: 'str' object has no attribute 'get'
+    src/p2s/core/binforensics.py:209
+
+两套标记库的返回结构不同：
+
+| 模块 | 返回 |
+|---|---|
+| `patchmarkers.match_binary()` | `{"hits": [标记 id **字符串**], ...}` |
+| `binforensics.verdict()` 期望 | `[{"id":…, "meaning": …}, ...]` |
+
+`hostcheck` 把前者直接传给了后者，`verdict()` 内部对元素调 `h.get("meaning")`
+—— 字符串没有 `.get`，于是崩。
+
+**为什么本地永远看不到**：这段代码只在**读到符合条件的 PHP 二进制**时才走到。
+Windows 开发机上基本读不到；而且整段包在 `try/except` 里，异常被吞掉后
+取证结果为空，看起来"只是没查到"而已。CI runner 上 Linux 有 php 二进制，
+一读就崩 —— 整个 host 任务 failed，连带 44 个依赖 `client` fixture 的用例
+setup ERROR，pytest 十几秒就结束。
+
+修法：
+- 新增 `patchmarkers.hits_to_meanings()` —— 显式把 id 列表转成 dict 列表，
+  按标记的 `verdict_if_present` 映射语义（patched → "patched"，
+  unpatched → "vulnerable"，其余 → "unknown"）；
+- `hostcheck` 改走这条路径，同时把 `match_binary()` 自己算出的 verdict
+  一并纳入判定（它的标记库更完整，含"旧串应消失"这类双向标记）；
+- `binforensics.verdict()` 自身做类型防御 —— 非 dict 元素一律跳过。
+  **取证工具在异常路径上应该"少给结论"，而不是"给 500"。**
+
+#### 2. 性能门禁断言的是墙钟时间，不是"有上界"
+
+`tests/test_hostcheck_perf.py` 的 6 处断言写死了绝对秒数（<25s / <45s /
+<90s / <20s / <30s）。这些用例真正想断言的是"取证必须有上界"，而 deadline
+机制是**按时间**收敛的 —— 慢机器只会更早触发 deadline，慢不了多少。
+
+但写死绝对秒数 = 断言"这台机器够快"。GitHub runner 的性能约为开发机的
+1/3~1/4，于是必然翻车。证据就在该文件的 docstring 里："该步骤在 runner 上
+超过 60 秒，连带把 test_host_job 的等待循环一起拖到超时" —— 前人踩过这个坑，
+但修的是某个具体用例，**根因（绝对时间断言）没动**。
+
+改成断言"实际耗时 ≤ 预算 × 倍数"（`ALLOWED_OVERHEAD_FACTOR = 8`）：
+快机器宽松通过；慢机器也不会超倍数；真回归（deadline 失效、变成逐文件哈希）
+耗时涨到预算的几十倍，照样抓住。
+
+顺带把 `hostcheck.run_host_check` 的默认预算提为常量 `DEFAULT_BUDGET_SECONDS`。
+
+#### 3. 等待窗口与操作预算相等 → 必然超时
+
+`test_host_job.py` 的等待窗口是 60 秒，而 `run_host_check` 的默认预算**也是
+60 秒** —— 慢机器上取证本身要 60 秒，等待窗口同时到期，任务其实还在正常跑
+却被判为"未完成"。等待窗口改为 180 秒，显著大于操作预算。
+
+#### 4. UI 门禁依赖环境里恰好有数据
+
+`check_ui_interaction.py` 的 M2/M4/M5 需要"任务列表里有一条"、"台账里有资产"、
+"设备发现结果里有卡片"。开发机上有数据 → 门禁绿；CI 上数据目录是空的 →
+报 `no-btn` / `no-dev` / `no-host` 失败。
+
+看起来像"功能坏了"，实际是**门禁依赖了环境**。这类门禁有两个害处：在 CI 上
+稳定误报（把真问题淹没在噪声里）；在开发机上**测不到**真问题（有数据时那些
+断言根本没走到）。
+
+新增 `scripts/ui_gate_seed.py` —— 公共的"登录 + 自备数据 + 清理"设施：
+门禁需要什么就建什么（资产 / 任务 / 设备发现结果）；测完**只删自己建的**。
+
+### 二、CI 可诊断性
+
+CI 从第 17 轮起一直红，而排查极其困难：GitHub 的原始日志要登录才能看，
+匿名可读的 check-run 注解只有一句 "Process completed with exit code 1"。
+
+- **失败诊断推送到 `ci-diagnostics` 分支**：任何有仓库访问权的人（不必有
+  token）都能直接取完整原始输出：
+  `git fetch origin ci-diagnostics && git show origin/ci-diagnostics:test-ubuntu-latest-py3.12.txt`
+  本轮排查正是靠这个通道拿到那行 `AttributeError`。
+- 诊断目录只保留最新一次（上传后自动清理陈旧文件）。
+- 上传用 REST API 而非 `git push` —— 后者在 Windows runner 上要处理凭据
+  助手，失败会被 `|| true` 吞掉，表现为"步骤跑了、分支没建出来"。
+
+### 三、门禁自身加固
+
+- **`tests/test_workflow_hygiene.py`（11 条）** —— YAML 允许同一个 mapping 里有
+  重复键，**解析器不报错，后者静默覆盖前者**。本项目连踩两次：同一个 step 里
+  写了**两遍 `run:`**（上传步骤其实从没生成过文件）、**两遍 `env:`**（后者覆盖
+  前者）。新门禁把这类错误变成硬约束，并检查 `permissions` 不得写在 step 级
+  （会被 GitHub 静默忽略）、每个 step 至少要有 `run:` 或 `uses:`、release 工作流
+  的各项约定。
+- **`tests/test_binary_marker_types.py`（11 条）** —— 锁住二进制标记的类型契约。
+  这类"只在特定环境才走到"的分支，必须有**直接构造输入**的单元测试盯着 ——
+  等真实环境触发，代价是连挂 9 轮 CI。
+
+### 四、门禁稳定性
+
+- **门禁残留数据**：M5 的设备发现任务 `save=True` 会把设备**写进台账**，
+  但清理时只删了 `seed_assets` 建的 3 台，发现任务写进去的 2 台没删。
+  下一个门禁看到"原有 2 台"，表格多出两行 → 偶发失败。已把
+  `seed_devices()` 的 host 也纳入清理（实测清理数 3 → 5）。
+- **固定 sleep → 条件等待**：固定 `time.sleep(3)` 隐含假设"页面在 N 秒内
+  渲染完"。CI runner 慢，于是门禁偶发失败 —— 且是那种"重跑一次就过"的
+  失败，最难定位。新增 `CDP.wait_for(expr)`，等条件成立再继续。
+  改造点：总览 KPI、资产表格有行、表单控件、弹窗出现、删除按钮、设备卡片。
+
+### 五、发版机制
+
+- **`.github/workflows/release.yml`** —— 打 `v*` tag 即自动构建并发布 Release，
+  附 wheel / sdist / 仅源码包 / 完整交付包 4 个附件；发布前校验 tag 名与包版本
+  一致、校验 wheel 包数据完整、在干净 venv 安装并冒烟（**必须装 `[console]`
+  额外依赖** —— 基础依赖只有 httpx，而 `console.app` 顶层 import fastapi，
+  只装基础 wheel 必然 ModuleNotFoundError；此前 CI 的 build job 就死在这）。
+- **`app/scripts/release_notes.py`** —— 从 CHANGELOG 摘版本章节作为 Release
+  正文，不另写一份说明（否则两份各说各话）。配 15 条单测。
+- **`docs/RELEASING.md`** —— 发版 runbook：版本号需同步的 4 处及对应门禁、
+  完整步骤、产物清单、5 个常见翻车点、撤错发布的正确做法（不 force push tag）。
+- **`p2s serve` 缺依赖时的提示**原本只给 `pip install -e ".[console]"`，
+  只适用于源码目录；从 wheel 安装的人照抄会失败。现在两种场景都写清楚。
+
+### 六、其他
+
+- 清理 13 张 `verify/` 临时截图（约 1.9 MB）—— 门禁验证过程的中间产物，
+  无任何引用。
+- `docs/images/` 下 4 张 README 截图全部重做（浅色）。
+
+---
+
 ## [1.7.0] - 2026-12-02
 
 主题：**视觉系统重构 + 两道新门禁 + 发版自动化**
