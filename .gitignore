@@ -39,6 +39,8 @@ app/p2s-data-demo/
 # ---- 测试与验证的临时产物 ----
 ui-verify/
 *.log.tmp
+# CI 失败诊断的落地目录（由工作流临时生成，不入库）
+.ci-diagnostics/
 
 # ---- 编辑器 / 系统 ----
 .vscode/

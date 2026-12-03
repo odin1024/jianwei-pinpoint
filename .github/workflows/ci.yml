@@ -24,6 +24,11 @@ jobs:
     name: 测试 · ${{ matrix.os }} · py${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    # 失败时要把诊断推到 ci-diagnostics 分支 —— 需要写权限。
+    # 注意：permissions 只能在 **job 级**声明，写在 step 里会被静默忽略，
+    # 于是 push 用的还是仓库默认的只读 token，推送必然失败（实测过一次）。
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -119,8 +124,6 @@ jobs:
       # 匿名可读的 check-run 注解只有一句 "exit code 1"。
       - name: 失败诊断（推送到 ci-diagnostics 分支）
         if: failure()
-        permissions:
-          contents: write
         env:
           DIAG_NAME: test-${{ matrix.os }}-py${{ matrix.python }}
         run: |
@@ -317,6 +320,9 @@ jobs:
     name: 界面门禁 · ubuntu · py3.12
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 失败诊断要推到 ci-diagnostics 分支（见 test job 的说明）
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -436,8 +442,6 @@ jobs:
       # 同样推回仓库（见 test job 的同名步骤的说明）
       - name: 失败诊断（推送到 ci-diagnostics 分支）
         if: failure()
-        permissions:
-          contents: write
         run: |
           mkdir -p .ci-diagnostics
           {
