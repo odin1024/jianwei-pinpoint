@@ -144,7 +144,9 @@ jobs:
       - name: 创建 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "见微 Pinpoint v${{ github.ref_name }}"
+          # `github.ref_name` 本身就是 "v1.7.0"，再拼一个 v 会变成 "vv1.7.0"。
+          # 这里直接用它，标题形如「见微 Pinpoint v1.7.0」。
+          name: "见微 Pinpoint ${{ github.ref_name }}"
           body_path: release-body.md
           # draft: false —— 关键。草稿不会出现在首页右侧的 Releases 区块，
           # 等于什么都没发生。发布即公开。

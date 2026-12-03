@@ -84,6 +84,45 @@ jobs:
           python -m pip show pytest-timeout
           python -m pytest -v --timeout=120 --durations=20 -p no:cacheprovider
 
+      # 失败诊断：把失败详情**写进 job summary**。
+      # 为什么需要这一步：GitHub 的原始日志要登录才能看，公开仓库的
+      # 外部协作者（以及没有 token 的人）只能看到一个"exit code 1"，
+      # 根本无法定位。写进 summary 后，失败原因直接显示在 CI 页面和
+      # PR 里 —— 这是一个长期收益，不是临时排查手段。
+      #
+      # 注意：不能用 `pytest --lf` —— 上面用了 `-p no:cacheprovider`，
+      # 没有 lastfailed 缓存可读。改成重跑一次并抓取摘要。
+      - name: 失败诊断（写入 job summary）
+        if: failure()
+        run: |
+          echo "## 单元测试失败诊断" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**结论**：这一步失败说明仓库当前状态不能通过门禁。" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python -m pytest -p no:cacheprovider --tb=long -q -x --timeout=120 2>&1 | tail -150 >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "### 复现命令" >> "$GITHUB_STEP_SUMMARY"
+          echo '```bash' >> "$GITHUB_STEP_SUMMARY"
+          echo "cd app && python -m pytest --tb=long" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 失败时输出环境信息
+        if: failure()
+        run: |
+          {
+            echo "### 环境"
+            echo "- Python: $(python -V 2>&1)"
+            echo "- OS: $RUNNER_OS"
+            echo "- 依赖:"
+            python -m pip list 2>/dev/null | head -40
+            echo ""
+            echo "### 已跟踪文件数: $(git ls-files | wc -l)"
+            echo "### .env 是否存在: $([ -f .env ] && echo yes || echo no)"
+            echo "### 数据目录: ${P2S_DATA_DIR:-<未设置>}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 载荷守护
         # 同时扫仓库根的 docs/（含攻击样例的 markdown）——
         # 只扫 app/ 的话根 docs/ 里的样例不在检查范围内。
@@ -327,3 +366,29 @@ jobs:
       - name: 失败时输出服务日志
         if: failure()
         run: tail -100 /tmp/p2s.log
+
+      # 界面门禁的失败详情同样写进 summary —— 否则只能看到一个 exit code 1。
+      # 门禁脚本的输出本身就是断言明细（哪条 [FAIL]、实测值多少），
+      # 直接贴进 summary，不用再翻需要登录的原始日志。
+      - name: 失败诊断（写入 job summary）
+        if: failure()
+        run: |
+          {
+            echo "## 界面门禁失败诊断"
+            echo ""
+            echo "下面的输出是失败门禁脚本的断言明细（哪条 FAIL、实测值多少）。"
+            echo ""
+            echo '```'
+            for s in check_page_js check_page_html check_api_consistency check_page_layout \
+                     check_responsive check_ui_interaction check_visual audit_pages verify_console; do
+              echo "=== $s ==="
+              P2S_ADMIN_PASSWORD=ci-pass P2S_CONSOLE_PASSWORD=ci-pass \
+                python "scripts/$s.py" 2>&1 | grep -E '\[FAIL\]|\[PASS\]|失败|通过|Error|Traceback' | grep -vE '\[PASS\]' | head -30 || true
+            done
+            echo '```'
+            echo ""
+            echo "### 服务日志"
+            echo '```'
+            tail -60 /tmp/p2s.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
