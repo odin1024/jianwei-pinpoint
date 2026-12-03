@@ -1,0 +1,460 @@
+# CI 诊断 · test-ubuntu-latest-py3.12
+
+- run: 25
+- commit: bf2921968a23ff8283794cea8bfa0cd2a55c39ec
+- 时间: 2026-12-03T16:53:31Z
+- Python: Python 3.12.16
+- OS: Linux
+
+```
+........................................................................ [  9%]
+.........s.........................................s.................... [ 19%]
+........................................................................ [ 29%]
+....................................................sssssssssss......... [ 39%]
+......................Fs.......FF.F..................................... [ 49%]
+........................................................................ [ 58%]
+........................................................................ [ 68%]
+........................................................................ [ 78%]
+........................................................................ [ 88%]
+........................................................................ [ 98%]
+.............                                                            [100%]
+=================================== FAILURES ===================================
+_______________________ test_host_job_runs_to_completion _______________________
+
+client = <starlette.testclient.TestClient object at 0x7e34995bb080>
+
+    def test_host_job_runs_to_completion(client) -> None:
+        """发起一次本地取证，必须跑完且不报错。"""
+        r = client.post("/api/jobs", json={"kind": "host"})
+        assert r.status_code == 200, r.text
+        job_id = r.json()["id"]
+    
+        job = _await_job(client, job_id)
+    
+>       assert job.get("state") == "done", f"任务未完成：state={job.get('state')} error={job.get('error')}"
+E       AssertionError: 任务未完成：state=failed error=AttributeError: 'str' object has no attribute 'get'
+E       assert 'failed' == 'done'
+E         
+E         - done
+E         + failed
+
+tests/test_host_job.py:60: AssertionError
+____________________ test_run_host_check_completes_quickly _____________________
+
+    def test_run_host_check_completes_quickly() -> None:
+        """整体本地取证必须在合理时间内完成（含容器/K8s 清点）。"""
+        t0 = time.monotonic()
+>       rep = hostcheck.run_host_check()
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_hostcheck_perf.py:152: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+deep = True, budget_seconds = 60.0
+
+    def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
+        """执行完整的本地取证。
+    
+        budget_seconds 是**总**时间预算：取证涉及磁盘遍历、哈希、进程/连接枚举，
+        每一步都可能因为目标机器规模而膨胀。必须有总上界，
+        否则在慢机器/CI runner 上这个任务会一直挂着。
+        """
+        rep = HostReport(
+            hostname=platform.node(),
+            platform=f"{platform.system()} {platform.machine()}",
+            platform_release=platform.release(),
+            checked_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        deadline = time.monotonic() + budget_seconds
+    
+        def _left() -> float:
+            """剩余预算（秒）。为负表示已经超时。"""
+            return deadline - time.monotonic()
+    
+        def _skip(stage: str) -> None:
+            rep.errors.append(f"{stage} 已跳过：本次取证已达 {budget_seconds:.0f} 秒总预算（该步骤结果不完整）")
+    
+>       installs, errors = enumerate_php_installs()
+                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/p2s/core/hostcheck.py:790: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
+        """清点主机上的 PHP 安装点。"""
+        installs: list[PhpInstall] = []
+        errors: list[str] = []
+        default = shutil.which("php")
+    
+        for path in _candidate_php_paths():
+            ver = _php_version(path)
+            if not ver:
+                continue
+            sapi = _php_sapi(path)
+            v = classify(ver)
+            # M5 二进制取证：构建时间是不可伪造的证据（版本号可以改，编译时间改不了）
+            build = {}
+            try:
+                import os as _os
+    
+                real = _os.path.realpath(path)
+                build = binforensics.probe_binary(real)
+                if not build.get("build_time") and build.get("kind") == "pe":
+                    # Windows 的 php.exe 可能由包装器启动，再试同目录的 php.exe
+                    build = binforensics.probe_binary(path)
+            except Exception:
+                build = {}
+            # 包 changelog 是否命中 CVE：发行版回移补丁的唯一可靠信号。
+            # 之前写成 getattr(v, "changelog_hit", False)，而 v 是 versions.Verdict
+            # dataclass —— 根本没有这个字段，getattr 恒为 False，
+            # 导致 binforensics.verdict() 唯一能返回 "patched" 的分支永远走不到。
+            changelog_hit = False
+            try:
+                changelog_hit = bool(_changelog_hit_for(path))
+            except Exception:
+                changelog_hit = False
+            # 二进制取证：构建时间 + 补丁标记库
+            # marker_hits 之前硬编码传 []，等于把整库标记当死代码 —— 现在真正取。
+            marker_hits: list[dict] = []
+            try:
+                blob = _read_binary_blob(path)
+                if blob:
+                    mr = patchmarkers.match_binary(blob)
+                    marker_hits = list(mr.get("hits") or [])
+            except Exception:
+                marker_hits = []
+>           b_status, b_reason = binforensics.verdict(
+                ver, build.get("build_time"), bool(changelog_hit), marker_hits
+            )
+
+src/p2s/core/hostcheck.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+version = '8.5.4', build_time = None, changelog_hit = False
+marker_hits = ['MK-OOM-SYM-1', 'MK-OOM-SYM-2', 'MK-OOM-CFG-1', 'MK-OOM-MSG-1', 'MK-OOM-MSG-2', 'MK-OOM-CFG-2']
+
+    def verdict(
+        version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+    ) -> tuple[str, str]:
+        """把二进制证据与版本/changelog 合成结论（供 hostcheck 使用）。
+    
+        优先级：changelog（发行版回移）> 补丁标记 > 构建时间 > 版本号。
+        """
+        if changelog_hit:
+            return "patched", "包 changelog 命中 CVE，判定已回移补丁"
+>       if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/p2s/core/binforensics.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0x7e3499598f40>
+
+>   if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^
+E   AttributeError: 'str' object has no attribute 'get'
+
+src/p2s/core/binforensics.py:209: AttributeError
+__________________ test_run_host_check_respects_total_budget ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-1/test_run_host_check_respects_t0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e349b897da0>
+
+    def test_run_host_check_respects_total_budget(tmp_path: Path, monkeypatch) -> None:
+        """整体取证必须受**总预算**约束，不是只有痕迹扫描受约束。
+    
+        真实事故：GitHub runner 上 run_host_check 超过 120 秒，
+        把 test_host_job 的等待循环一起拖到超时（连挂 4 轮 CI）。
+        当时只有 scan_artifacts 有预算，而磁盘遍历本身（os.walk 大目录树）
+        就能吃掉绝大部分时间 —— 遍历器也必须看 deadline。
+        """
+        import os
+    
+        # 造一个"runner 规模"的目录：多层 + 大量近期文件
+        root = tmp_path / "opt" / "a" / "b" / "c"
+        root.mkdir(parents=True)
+        future = time.time() + 600
+        for i in range(1200):
+            d = root / f"d{i % 40}"
+            d.mkdir(exist_ok=True)
+            p = d / f"f{i}.txt"
+            p.write_bytes(b"B" * 4096)
+            os.utime(p, (future, future))
+    
+        monkeypatch.setattr(hostcheck, "_scan_dirs", lambda: [root])
+    
+        budget = 10.0
+        t0 = time.monotonic()
+>       hostcheck.run_host_check(budget_seconds=budget)
+
+tests/test_hostcheck_perf.py:186: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+deep = True, budget_seconds = 10.0
+
+    def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
+        """执行完整的本地取证。
+    
+        budget_seconds 是**总**时间预算：取证涉及磁盘遍历、哈希、进程/连接枚举，
+        每一步都可能因为目标机器规模而膨胀。必须有总上界，
+        否则在慢机器/CI runner 上这个任务会一直挂着。
+        """
+        rep = HostReport(
+            hostname=platform.node(),
+            platform=f"{platform.system()} {platform.machine()}",
+            platform_release=platform.release(),
+            checked_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        deadline = time.monotonic() + budget_seconds
+    
+        def _left() -> float:
+            """剩余预算（秒）。为负表示已经超时。"""
+            return deadline - time.monotonic()
+    
+        def _skip(stage: str) -> None:
+            rep.errors.append(f"{stage} 已跳过：本次取证已达 {budget_seconds:.0f} 秒总预算（该步骤结果不完整）")
+    
+>       installs, errors = enumerate_php_installs()
+                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/p2s/core/hostcheck.py:790: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
+        """清点主机上的 PHP 安装点。"""
+        installs: list[PhpInstall] = []
+        errors: list[str] = []
+        default = shutil.which("php")
+    
+        for path in _candidate_php_paths():
+            ver = _php_version(path)
+            if not ver:
+                continue
+            sapi = _php_sapi(path)
+            v = classify(ver)
+            # M5 二进制取证：构建时间是不可伪造的证据（版本号可以改，编译时间改不了）
+            build = {}
+            try:
+                import os as _os
+    
+                real = _os.path.realpath(path)
+                build = binforensics.probe_binary(real)
+                if not build.get("build_time") and build.get("kind") == "pe":
+                    # Windows 的 php.exe 可能由包装器启动，再试同目录的 php.exe
+                    build = binforensics.probe_binary(path)
+            except Exception:
+                build = {}
+            # 包 changelog 是否命中 CVE：发行版回移补丁的唯一可靠信号。
+            # 之前写成 getattr(v, "changelog_hit", False)，而 v 是 versions.Verdict
+            # dataclass —— 根本没有这个字段，getattr 恒为 False，
+            # 导致 binforensics.verdict() 唯一能返回 "patched" 的分支永远走不到。
+            changelog_hit = False
+            try:
+                changelog_hit = bool(_changelog_hit_for(path))
+            except Exception:
+                changelog_hit = False
+            # 二进制取证：构建时间 + 补丁标记库
+            # marker_hits 之前硬编码传 []，等于把整库标记当死代码 —— 现在真正取。
+            marker_hits: list[dict] = []
+            try:
+                blob = _read_binary_blob(path)
+                if blob:
+                    mr = patchmarkers.match_binary(blob)
+                    marker_hits = list(mr.get("hits") or [])
+            except Exception:
+                marker_hits = []
+>           b_status, b_reason = binforensics.verdict(
+                ver, build.get("build_time"), bool(changelog_hit), marker_hits
+            )
+
+src/p2s/core/hostcheck.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+version = '8.5.4', build_time = None, changelog_hit = False
+marker_hits = ['MK-OOM-SYM-1', 'MK-OOM-SYM-2', 'MK-OOM-CFG-1', 'MK-OOM-MSG-1', 'MK-OOM-MSG-2', 'MK-OOM-CFG-2']
+
+    def verdict(
+        version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+    ) -> tuple[str, str]:
+        """把二进制证据与版本/changelog 合成结论（供 hostcheck 使用）。
+    
+        优先级：changelog（发行版回移）> 补丁标记 > 构建时间 > 版本号。
+        """
+        if changelog_hit:
+            return "patched", "包 changelog 命中 CVE，判定已回移补丁"
+>       if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/p2s/core/binforensics.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0x7e349b8be8c0>
+
+>   if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^
+E   AttributeError: 'str' object has no attribute 'get'
+
+src/p2s/core/binforensics.py:209: AttributeError
+_________________ test_run_host_check_survives_hanging_docker __________________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-1/test_run_host_check_survives_h0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e3498e71190>
+
+    def test_run_host_check_survives_hanging_docker(tmp_path: Path, monkeypatch) -> None:
+        """docker/kubectl 卡住时，取证仍必须在总预算内收工。
+    
+        真实事故（CI 第 7 轮）：GitHub runner 上装了 docker CLI 但 daemon 没起，
+        docker 客户端会反复重连，单个命令就能耗掉十几秒；容器多时线性累加。
+        `run_host_check` 的预算当时只覆盖磁盘扫描，没覆盖这段外部命令，
+        于是整体耗时 >120 秒，两个用例被 pytest-timeout 判死。
+        """
+        import shutil as _shutil
+        import subprocess
+    
+        monkeypatch.setattr(hostcheck, "_scan_dirs", lambda: [tmp_path])
+    
+        # 模拟"docker 命令会挂住"：任何 docker/kubectl 调用都睡满整个 timeout
+        real_run = subprocess.run
+    
+        def fake_run(cmd, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003
+            if isinstance(cmd, (list, tuple)) and cmd and str(cmd[0]) in {"docker", "kubectl"}:
+                tmo = float(kwargs.get("timeout") or 5.0)
+                time.sleep(tmo)
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=tmo)
+            return real_run(cmd, *args, **kwargs)
+    
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        # 让容器扫描认为 docker 可用，从而真的走到外部命令
+        monkeypatch.setattr(
+            _shutil, "which", lambda name: "/usr/bin/docker" if name in {"docker", "kubectl"} else None
+        )
+    
+        budget = 8.0
+        t0 = time.monotonic()
+>       rep = hostcheck.run_host_check(budget_seconds=budget)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_hostcheck_perf.py:250: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+deep = True, budget_seconds = 8.0
+
+    def run_host_check(deep: bool = True, budget_seconds: float = DEFAULT_BUDGET_SECONDS) -> HostReport:
+        """执行完整的本地取证。
+    
+        budget_seconds 是**总**时间预算：取证涉及磁盘遍历、哈希、进程/连接枚举，
+        每一步都可能因为目标机器规模而膨胀。必须有总上界，
+        否则在慢机器/CI runner 上这个任务会一直挂着。
+        """
+        rep = HostReport(
+            hostname=platform.node(),
+            platform=f"{platform.system()} {platform.machine()}",
+            platform_release=platform.release(),
+            checked_at=datetime.now().isoformat(timespec="seconds"),
+        )
+        deadline = time.monotonic() + budget_seconds
+    
+        def _left() -> float:
+            """剩余预算（秒）。为负表示已经超时。"""
+            return deadline - time.monotonic()
+    
+        def _skip(stage: str) -> None:
+            rep.errors.append(f"{stage} 已跳过：本次取证已达 {budget_seconds:.0f} 秒总预算（该步骤结果不完整）")
+    
+>       installs, errors = enumerate_php_installs()
+                           ^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/p2s/core/hostcheck.py:790: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
+        """清点主机上的 PHP 安装点。"""
+        installs: list[PhpInstall] = []
+        errors: list[str] = []
+        default = shutil.which("php")
+    
+        for path in _candidate_php_paths():
+            ver = _php_version(path)
+            if not ver:
+                continue
+            sapi = _php_sapi(path)
+            v = classify(ver)
+            # M5 二进制取证：构建时间是不可伪造的证据（版本号可以改，编译时间改不了）
+            build = {}
+            try:
+                import os as _os
+    
+                real = _os.path.realpath(path)
+                build = binforensics.probe_binary(real)
+                if not build.get("build_time") and build.get("kind") == "pe":
+                    # Windows 的 php.exe 可能由包装器启动，再试同目录的 php.exe
+                    build = binforensics.probe_binary(path)
+            except Exception:
+                build = {}
+            # 包 changelog 是否命中 CVE：发行版回移补丁的唯一可靠信号。
+            # 之前写成 getattr(v, "changelog_hit", False)，而 v 是 versions.Verdict
+            # dataclass —— 根本没有这个字段，getattr 恒为 False，
+            # 导致 binforensics.verdict() 唯一能返回 "patched" 的分支永远走不到。
+            changelog_hit = False
+            try:
+                changelog_hit = bool(_changelog_hit_for(path))
+            except Exception:
+                changelog_hit = False
+            # 二进制取证：构建时间 + 补丁标记库
+            # marker_hits 之前硬编码传 []，等于把整库标记当死代码 —— 现在真正取。
+            marker_hits: list[dict] = []
+            try:
+                blob = _read_binary_blob(path)
+                if blob:
+                    mr = patchmarkers.match_binary(blob)
+                    marker_hits = list(mr.get("hits") or [])
+            except Exception:
+                marker_hits = []
+>           b_status, b_reason = binforensics.verdict(
+                ver, build.get("build_time"), bool(changelog_hit), marker_hits
+            )
+
+src/p2s/core/hostcheck.py:427: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+version = '8.5.4', build_time = None, changelog_hit = False
+marker_hits = ['MK-OOM-SYM-1', 'MK-OOM-SYM-2', 'MK-OOM-CFG-1', 'MK-OOM-MSG-1', 'MK-OOM-MSG-2', 'MK-OOM-CFG-2']
+
+    def verdict(
+        version: str | None, build_time: str | None, changelog_hit: bool, marker_hits: list[dict]
+    ) -> tuple[str, str]:
+        """把二进制证据与版本/changelog 合成结论（供 hostcheck 使用）。
+    
+        优先级：changelog（发行版回移）> 补丁标记 > 构建时间 > 版本号。
+        """
+        if changelog_hit:
+            return "patched", "包 changelog 命中 CVE，判定已回移补丁"
+>       if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+src/p2s/core/binforensics.py:209: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+.0 = <list_iterator object at 0x7e349900f970>
+
+>   if any(h.get("meaning") == "patched" for h in marker_hits):
+           ^^^^^
+E   AttributeError: 'str' object has no attribute 'get'
+
+src/p2s/core/binforensics.py:209: AttributeError
+=============================== warnings summary ===============================
+../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_host_job.py::test_host_job_runs_to_completion - AssertionError: 任务未完成：state=failed error=AttributeError: 'str' object has no attribute 'get'
+assert 'failed' == 'done'
+  
+  - done
+  + failed
+FAILED tests/test_hostcheck_perf.py::test_run_host_check_completes_quickly - AttributeError: 'str' object has no attribute 'get'
+FAILED tests/test_hostcheck_perf.py::test_run_host_check_respects_total_budget - AttributeError: 'str' object has no attribute 'get'
+FAILED tests/test_hostcheck_perf.py::test_run_host_check_survives_hanging_docker - AttributeError: 'str' object has no attribute 'get'
+```
