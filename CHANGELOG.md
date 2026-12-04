@@ -33,6 +33,45 @@
 
 ---
 
+## [1.7.3] - 2026-12-04
+
+主题：**修掉 v1.7.0 的 Release 标题笔误，并把"改 Release"这件事做成能力**
+
+### 一、修复
+
+- **v1.7.0 的 Release 标题误成「见微 Pinpoint vv1.7.0」**
+  `release.yml` 里写的是 `name: "见微 Pinpoint v${{ github.ref_name }}"`，而
+  `ref_name` 本身就是 `v1.7.0`，于是多拼了一个 v。
+  - `release.yml` 已修好（直接用 `ref_name`），后续发版标题正确；
+  - **已发布的那一次不会自己变** —— 改 Release 元数据需要 GitHub API token，
+    而本地没有可用 token（SSH key 只能做 git 传输，不能改 Release）。
+    所以新增 `.github/workflows/fix_release_titles.yml`，用仓库自带的
+    `GITHUB_TOKEN`（`contents: write`）代改。
+
+### 二、新增
+
+- **`app/scripts/fix_release_title.py`** —— 修正已发布 Release 的标题。
+  判定规则：
+  - 期望标题 = `见微 Pinpoint <tag>`；已经对上了就跳过；
+  - 只修正"多了一个 v"这一类**已知笔误**（正则 `见微 Pinpoint v+v?...`）；
+  - **其它任何标题一律不动** —— 用户可能自己定制过，覆盖掉是不可逆的破坏。
+- **`tests/test_fix_release_title.py`（15 条）** —— 这段逻辑会**批量改写线上
+  Release**，判定规则必须有单测，而不是藏在 workflow 的 heredoc 里。
+  覆盖：双 v / 三 v 要改、已正确要跳过、自定义标题不动、空标题不动、
+  漏 v 不动（保守优先于"顺手修好"）、**幂等**（改一次后再判定返回 None）。
+- **`.github/workflows/fix_release_titles.yml`** —— 手动（`workflow_dispatch`）
+  或 push 自动触发；幂等，可重复运行。
+
+### 三、门禁修正
+
+- **`test_workflow_hygiene.py` 的 `permissions` 检查改为按缩进层级判定**。
+  原实现只看"上一非空行是不是列表项"，会误判 workflow 级的 `permissions:`
+  （它上面可能隔着空行和一个无关的 `paths-ignore` 列表项）。
+  现在按"缩进是否比所属列表项更深"判断 —— 更贴近 GitHub 的真实语义。
+  已验证：workflow 级与 job 级都不误报，step 级能准确抓到并指出缩进。
+
+---
+
 ## [1.7.2] - 2026-12-04
 
 主题：**README 顶部横幅海报**

@@ -142,6 +142,12 @@ class TestWorkflowStructure:
 
         实测过一次：诊断推送步骤"跑过了"，但用的是仓库默认的只读 token，
         分支根本没建出来 —— 而步骤本身显示为失败，看不出是这个原因。
+
+        判定方式：**按缩进层级**判断，而不是"上一行是不是列表项"。
+        只看上一行的写法会误判 —— workflow 级的 `permissions:` 上面可能
+        隔着空行和一个无关的列表项（如 `paths-ignore`），那就更像 step 级了。
+        step 级的特征是：缩进比所属列表项**更深**（列表项本身在 `- ` 那一列，
+        它的子键要多缩进至少 2 格）。
         """
         lines = path.read_text(encoding="utf-8").splitlines()
         problems = []
@@ -149,12 +155,25 @@ class TestWorkflowStructure:
             stripped = raw.strip()
             if not stripped.startswith("permissions:"):
                 continue
-            # 上一非空行若是 "- " 开头，说明这是列表项里的 step
+            ind = _indent_of(raw)
+            # 往上找最近的列表项（"- " 开头），看它属于哪个 step
             j = idx - 1
-            while j >= 0 and not lines[j].strip():
+            while j >= 0:
+                if not lines[j].strip():
+                    j -= 1
+                    continue
+                if lines[j].strip().startswith("- "):
+                    break
                 j -= 1
-            if j >= 0 and lines[j].strip().startswith("- "):
-                problems.append(f"第 {idx + 1} 行：permissions 写在 step 级（会被静默忽略），应提到 job 级")
+            if j < 0:
+                continue  # 没有列表项祖先 → workflow 级，合法
+            item_ind = _indent_of(lines[j])
+            # step 的子键缩进必须比列表项更深；相等或更浅说明是 workflow/job 级
+            if ind > item_ind:
+                problems.append(
+                    f"第 {idx + 1} 行：permissions 写在 step 级（缩进 {ind} > 列表项 {item_ind}）"
+                    f"—— 会被 GitHub 静默忽略，应提到 job 级"
+                )
         assert not problems, f"{path.name}:\n  " + "\n  ".join(problems)
 
     @pytest.mark.parametrize("path", _workflow_files(), ids=lambda p: p.name)

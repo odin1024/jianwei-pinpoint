@@ -1,0 +1,58 @@
+name: Fix Release Titles
+
+# 一次性修复：修正已发布 Release 的标题。
+#
+# 背景
+# ----
+# v1.7.0 的标题误成「见微 Pinpoint vv1.7.0」—— release.yml 里写的是
+# `name: "见微 Pinpoint v${{ github.ref_name }}"`，而 `ref_name` 本身就是
+# "v1.7.0"，于是多拼了一个 v。
+#
+# 已经修了 release.yml（改成直接用 `ref_name`），但**已发布的那一次不会自己变**。
+# 而修 Release 标题需要 GitHub API token —— 本地没有，SSH key 只能做 git 传输。
+#
+# 所以用工作流来改：仓库的 GITHUB_TOKEN 带 contents: write，
+# 正好够改 Release 元数据。
+#
+# 触发方式
+# --------
+# · 手动：Actions 页面 → Fix Release Titles → Run workflow
+# · 自动：push 到 main 且改动涉及代码时
+#
+# 幂等：已经是正确标题的 Release 会被跳过；用户自定义过的标题也不会被改。
+# 判定逻辑在 app/scripts/fix_release_title.py（有单元测试）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    name: 修正 Release 标题
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 修正标题
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        working-directory: app
+        run: python scripts/fix_release_title.py
+
+      - name: 修正摘要
+        if: always()
+        run: |
+          {
+            echo "### Release 标题修正"
+            echo ""
+            echo "v1.7.0 的标题误成「见微 Pinpoint vv1.7.0」—— ref_name 本身含 v，又多拼了一个。"
+            echo "release.yml 已修好（直接用 ref_name），已发布的那次由本工作流改。"
+          } >> "$GITHUB_STEP_SUMMARY"
