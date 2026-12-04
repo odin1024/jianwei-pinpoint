@@ -1,18 +1,11 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="76" height="76" alt="见微 Pinpoint">
-
-# 见微 Pinpoint
-
-**PHP2Shell 暴露面评估与加固平台**
-
-查清内网哪些 PHP 实例真的受 **CVE-2026-109618 / CVE-2026-109619** 影响，
-并给出可直接执行、可回滚、可复核的处置方案。
+<img src="docs/images/banner.png" alt="见微 Pinpoint · PHP2Shell 暴露面评估与加固平台" width="100%">
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-1.7.1-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.7.2-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
 [![Release](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml/badge.svg)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml)
 
 [下载最新版](https://github.com/odin1024/jianwei-pinpoint/releases/latest) ·
@@ -307,7 +300,7 @@ jianwei-pinpoint/
 │   │   │   └── report.py          #   JSON / Markdown / HTML 报告
 │   │   ├── console/               # Web 控制台（FastAPI + 16 个页面）
 │   │   └── agent/                 # 主机侧只读 Agent
-│   ├── tests/                     # 55 个用例文件
+│   ├── tests/                     # 56 个用例文件
 │   ├── scripts/                   # 门禁与工具脚本
 │   └── docs/                      # 部署 / 检测 / 架构 / 平台
 ├── docs/                          # 基准集、设计文档、截图
@@ -322,7 +315,7 @@ jianwei-pinpoint/
 
 | 门禁 | 覆盖什么 |
 |---|---|
-| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（55 个用例文件） |
+| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（56 个用例文件） |
 | **载荷字面量守护** | 源码与文档中不得出现完整 PHP 载荷 —— 否则工具自身会被客户杀毒拦截 |
 | **文档数字漂移** | 用例文件数、版本号、规则条数、版本徽章必须与代码一致 |
 | **响应式门禁** | 6 个视口 × 16 个页面 + 登录页；查横向溢出、内容裁切、矮视口下弹窗按钮可达性 |

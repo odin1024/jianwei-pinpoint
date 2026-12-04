@@ -101,7 +101,13 @@ assert t.count("\n") > 100
    打包脚本 / README / 登录页）都是投影，**必须同步**；
 2. 不写 `CHANGELOG.md` 不算发布；每条要写"改了什么 / 为什么 / 怎么验证"；
 3. 语义化版本在 0.x 阶段的约定见 CHANGELOG 顶部"版本节奏"；
-4. 发布前四道闸：
+4. **README 顶部的横幅海报是"会被审阅的资产"** —— 改了产品名、副标题、
+   界面截图或版本号之后，横幅会悄悄过期。改完这些就跑一次：
+   ```powershell
+   python tools/make_banner.py       # 需要 Pillow；产出 docs/images/banner.png
+   ```
+   脚本与横幅一起进仓库，所以横幅永远能从源码重建，不必手工改图；
+5. 发布前四道闸：
 ```powershell
 pytest                      # 必须全绿
 ruff check src tests scripts
