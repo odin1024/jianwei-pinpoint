@@ -89,6 +89,20 @@ jobs:
           python -m pip show pytest-timeout
           python -m pytest -v --timeout=120 --durations=20 -p no:cacheprovider
 
+      # 慢门禁：会**再跑一遍完整套**的检查（默认被 -m 'not slow' 排除）。
+      # 目前是环境隔离门禁 —— 它在子进程里跑完整套，检查关键环境变量
+      # 有没有被测试改掉不还原。
+      #
+      # 为什么单独一步：不放在主套件里是怕主套件超时（主套件 3 分钟 + 慢门禁
+      # 3 分钟 = 6 分钟，虽然仍在 15 分钟限内，但失败了不好区分是谁的问题）。
+      - name: 慢门禁（环境隔离等）
+        env:
+          P2S_CONSOLE_PASSWORD: test-pass
+          P2S_ADMIN_PASSWORD: test-pass
+          P2S_AGENT_TOKEN: test-agent-token
+        timeout-minutes: 12
+        run: python -m pytest -m slow -v --timeout=300 -p no:cacheprovider
+
       # 失败诊断：把失败详情**写进 job summary**。
       # 为什么需要这一步：GitHub 的原始日志要登录才能看，公开仓库的
       # 外部协作者（以及没有 token 的人）只能看到一个"exit code 1"，

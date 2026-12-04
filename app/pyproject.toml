@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "p2s"
-version = "1.7.3"
+version = "1.7.4"
 description = "php2shell (CVE-2026-109618 / CVE-2026-109619) detection & exposure assessment toolkit"
 readme = "README.md"
 # 真实下限由依赖决定：starlette 1.10 需 >=3.11，fastapi/pydantic/pytest 需 >=3.10。
@@ -76,7 +76,12 @@ p2s = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q"
+# slow 标记的用例要再跑一遍完整套（约 3 分钟），默认不参与常规运行，
+# 由 CI 的独立一步用 `-m slow` 触发。
+markers = [
+    "slow: 需要额外跑一遍完整套的检查（默认排除，CI 单独跑）",
+]
+addopts = "-q -m 'not slow'"
 
 [tool.ruff]
 line-length = 110

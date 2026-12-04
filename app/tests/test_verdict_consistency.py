@@ -295,13 +295,17 @@ def test_scan_endpoints_reject_traversal_over_http():
 # ---------------------------------------------------------------------------
 
 
-def test_agent_report_cannot_overwrite_existing_asset():
+def test_agent_report_cannot_overwrite_existing_asset(monkeypatch):
     """持有令牌的一方不得把别的主机改成"已修复"。
 
     曾经可以直接上报 {"ip": "<受害主机>", "installs": [{"version": "8.2.35"}]}
     把一台真实受影响的主机覆盖成已修复，并附上伪造的 confidence 0.95 证据。
+
+    这里必须用 monkeypatch 改 P2S_DATA_DIR，而不是直接赋值 ——
+    直接赋值不会在用例结束后还原，环境变量会一直指向那个**已被删除**的
+    临时目录，后续测试就读到了错误的路径。表现是随机的、"重跑一次就过"
+    的失败（CI 上连挂多轮）。
     """
-    import os
     import tempfile as _tf
 
     from fastapi.testclient import TestClient
@@ -310,7 +314,7 @@ def test_agent_report_cannot_overwrite_existing_asset():
     from p2s.console.deps import AGENT_TOKEN, _get_asset, _upsert_asset
 
     with _tf.TemporaryDirectory() as td:
-        os.environ["P2S_DATA_DIR"] = td
+        monkeypatch.setenv("P2S_DATA_DIR", td)
         client = TestClient(app)
         _upsert_asset(
             {"host": "10.0.0.5", "exposure": "exposed", "risk": "critical", "php_version": "8.2.34"}
