@@ -73,9 +73,26 @@ _PATCH_FLAG_TRUE_RE = re.compile(r'^string\(\d+\)\s+".*"\s*$')
 
 
 def parse_patch_flag(raw: str | None) -> bool | None:
-    """解析 `var_dump(ini_get('memory_hard_limit_percent'))` 的输出。
+    """解析运行时补丁标志，归一为 True/False/None。
+
+    接受三种形态（来源不同，语义一致）：
+      1. `var_dump` 输出 —— shell/PowerShell 采集脚本用：
+         `bool(true)` / `bool(false)` / `null`
+      2. **JSON 布尔** —— hostcheck 的 Python 路径产出：
+         `True` / `False`（`str(bool)` 的结果）
+      3. `var_export` 形态 —— `''` 或 `"值"`
 
     返回 True=指令存在（补丁已编入）、False=指令不存在、None=读不到/无法判定。
+
+    为什么必须支持第 2 种
+    --------------------
+    `hostcheck` 产出的 `patch_flag` 是**布尔值**，经 `str()` 后是 `"True"` /
+    `"False"`。之前这里不认这两个形态 → 一律返回 None → **hostcheck 路径
+    （控制台本地取证、CLI p2s host）的补丁标志整条静默失效**，
+    `apply_patch_flag` 的降级分支永远不执行。
+
+    实测确认：修之前 `parse_patch_flag("False")` 与 `parse_patch_flag("True")`
+    都返回 None。
     """
     got = (raw or "").strip()
     if not got:
@@ -87,6 +104,11 @@ def parse_patch_flag(raw: str | None) -> bool | None:
         # 无法区分，故返回 None（未知），不猜。
         return None
     if got.startswith(_PATCH_FLAG_TRUE_PREFIX) and _PATCH_FLAG_TRUE_RE.match(got):
+        return True
+    # JSON / Python 布尔形态（hostcheck 路径）：str(True) / str(False)
+    if got == "False":
+        return False
+    if got == "True":
         return True
     # var_export 形态：'' 或 "值"
     if got == "''" or got == '""':

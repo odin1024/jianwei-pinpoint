@@ -26,8 +26,12 @@ annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.15.1
 certifi==2026.10.23
+cffi==2.1.1
 click==8.5.0
 colorama==0.4.6
+# 证书取证必需（T1 级证据「TLS 证书 CN/O」）。之前漏声明 → 干净 venv 里
+# 证书解析静默失效，设备识别悄悄降级（实测确认过）。
+cryptography==50.0.2
 fastapi==0.162.0
 h11==0.16.0
 httpcore==1.0.9

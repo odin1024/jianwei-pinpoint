@@ -79,7 +79,21 @@ CONFIG_SOURCES = {
 
 @dataclass
 class PhpInstall:
-    """一个 PHP 安装点。"""
+    """一个 PHP 安装点。
+
+    字段必须**显式声明**：这几个是二进制取证的证据，之前用动态属性赋值
+    （`installs[-1].patch_flag = ...`），而 `to_dict()` 走 `asdict(self)`
+    只导出**已声明字段** —— 于是 patch_flag / build_id / build_time /
+    toolchain 在序列化时全部丢失。
+
+    后果（实测确认）：`agent_api._normalize_host_report` 拿不到 patch_flag
+    → `versions.apply_patch_flag` 的降级分支永远不执行 → 版本号被改成已修复
+    但实际没打补丁的机器被判 `patched`（**漏报**）；发行版回移补丁的机器
+    被判 `vulnerable`（误报）。binforensics 的取证链也整条断开。
+
+    之前那段赋值还包在 `try/except Exception: pass` 里，掩盖了"赋值其实
+    生效了但导不出去"这个事实。
+    """
 
     path: str
     version: str | None = None
@@ -89,6 +103,20 @@ class PhpInstall:
     verdict_status: str | None = None
     needs_action: bool = False
     reason: str = ""
+    #: 运行时补丁标志（比版本号更接近"二进制里到底有没有修复"）
+    patch_flag: bool | None = None
+    #: **本安装点**所属包的 changelog 是否命中 CVE（发行版回移补丁的信号）。
+    #:
+    #: 必须逐安装点记录，不能只留主机级 —— 一台机器可以同时装发行版 php
+    #: （changelog 命中）与源码编译 php（未打补丁）。用主机级信号覆盖全部
+    #: 安装点会把后者误判成 patched（漏报，实测确认）。
+    changelog_hit: bool = False
+    #: ELF/PE build-id（可复现构建的指纹）
+    build_id: str | None = None
+    #: 二进制构建时间（早于修复发布日 → 必然不含修复）
+    build_time: str | None = None
+    #: 工具链信息
+    toolchain: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -136,15 +164,36 @@ class HostReport:
     processes: list[str] = field(default_factory=list)
     connections: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    #: 包 changelog 是否命中 CVE（发行版回移补丁的唯一可靠信号）。
+    #:
+    #: **主机级**信号：它只能证明"这台机器上某个 php 包回移了补丁"，
+    #: 不能证明**每个**安装点都已修复。多安装点主机必须逐个归属，
+    #: 否则一台同时装了发行版 php（changelog 命中）与源码编译 php（未打补丁）
+    #: 的机器会被整台判成 patched（漏报，实测确认）。
+    #: 归属判定在 agent_api._normalize_host_report 里做。
+    php_changelog_hit: str = ""
 
     @property
     def risk(self) -> str:
+        """整体风险等级。
+
+        关键：**采集不完整时不能给 low**。
+        原来 `installs` 为空就落到最后的 `return "low"` —— 那把"没找到 PHP"
+        等同于"确认没有 PHP"，而 `installs` 为空完全可能是采集没跑完
+        （PATH 极简、装在非标准路径、容器清点被预算跳过、权限不足）。
+        检测失败被渲染成"低风险"，客户以为安全 —— 违反"失败降级为 unknown"
+        的核心原则。
+        """
         if any(a.severity == "critical" for a in self.artifacts):
             return "critical"
         if any(i.needs_action for i in self.installs):
             return "high"
         if self.artifacts:
             return "medium"
+        # 采集有错误 → 结论不可靠，不能给 low
+        if self.errors:
+            return "medium"
+        # 一个安装点都没找到但采集完整 → 确实没装 PHP
         return "low"
 
     def to_dict(self) -> dict:
@@ -160,6 +209,9 @@ class HostReport:
             "processes": self.processes,
             "connections": self.connections,
             "errors": self.errors,
+            # 必须导出：agent_api 靠它判断发行版回移。缺了这个键，
+            # 回移判定永不触发（之前就是这个字段不在声明列表里）。
+            "php_changelog_hit": self.php_changelog_hit,
         }
 
 
@@ -483,19 +535,17 @@ def enumerate_php_installs() -> tuple[list[PhpInstall], list[str]]:
                 verdict_status=v_status,
                 needs_action=versions_needs_action(v_status),
                 reason=v_reason + (f"｜二进制：{b_reason}" if build.get("kind") else ""),
+                # 二进制取证证据：现在是**声明字段**，会被 to_dict() 正常导出。
+                # 之前用动态属性赋值 + try/except 包裹，赋值成功了但导出时丢失
+                # （见 PhpInstall 的类文档）。
+                patch_flag=patch_flag,
+                # 逐安装点的 changelog 归属（不能只留主机级，见字段说明）
+                changelog_hit=bool(changelog_hit),
+                build_id=build.get("build_id"),
+                build_time=build.get("build_time"),
+                toolchain=build.get("toolchain"),
             )
         )
-        try:
-            installs[-1].patch_flag = patch_flag
-        except Exception:
-            pass
-        if build.get("build_id") or build.get("build_time"):
-            try:
-                installs[-1].build_id = build.get("build_id")
-                installs[-1].build_time = build.get("build_time")
-                installs[-1].toolchain = build.get("toolchain")
-            except Exception:
-                pass
     if not installs:
         errors.append("未在本机发现可用的 PHP 安装")
     return installs, errors

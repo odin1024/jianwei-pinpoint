@@ -183,20 +183,45 @@ try:
 
     # ---------- M1: 定时器泄漏 ----------
     print("\n=== M1 定时器泄漏 ===")
+    # 探针必须能**真的观测到泄漏**。
+    #
+    # 原来的实现是数 window 属性名：
+    #     count = () => Object.keys(window).filter(k => /_p2s|Sched/i.test(k)).length
+    # 但 setInterval 返回的是**数字句柄**，永远不会成为 window 属性；
+    # 而 ops.js 只用一个变量 window._p2sSchedTimer（进出都是同一个属性名）。
+    # 所以无论泄漏多少 interval，count() 恒定不变 —— 断言 `after <= base+1`
+    # **永远成立**。删掉 ops.js 里的 clearInterval，这条门禁照样 PASS。
+    #
+    # 现在改为**包装 setInterval/clearInterval 统计存活句柄**：这是唯一
+    # 能真正观测"有没有定时器没被清掉"的方式。
+    c.eval(
+        """(()=>{
+          // 包一层：记录每个新建的 interval 句柄，clearInterval 时移除
+          const live=new Set();
+          const _si=window.setInterval, _ci=window.clearInterval;
+          window.setInterval=function(f,d,...rest){ const id=_si.call(window,f,d,...rest); live.add(id); return id; };
+          window.clearInterval=function(id){ live.delete(id); return _ci.call(window,id); };
+          window.__p2sLiveTimers=live;
+          window.__p2sOrigSI=_si; window.__p2sOrigCI=_ci;
+          return 'ok';})()"""
+    )
     r = c.eval(
         """(async()=>{
-          const count=()=>Object.keys(window).filter(k=>/_p2s|Sched/i.test(k)).length;
-          const base=count();
+          const live=window.__p2sLiveTimers;
+          const base=live.size;
           for(let i=0;i<4;i++){ await go('schedule'); await new Promise(r=>setTimeout(r,300));
                                    await go('overview'); await new Promise(r=>setTimeout(r,300)); }
-          const after=count();
-          // 直接看定时器是否还在跑：重新进计划任务页，看旧的 timer id 是否已失效
-          return JSON.stringify({base, after,
-            timerAlive: !!(window._p2sSchedTimer && window._p2sSchedTimer._idleTimeout!==undefined)});})()"""
+          const after=live.size;
+          // 恢复原生实现，避免影响后续用例
+          window.setInterval=window.__p2sOrigSI; window.clearInterval=window.__p2sOrigCI;
+          return JSON.stringify({base, after, leaked: after-base});})()"""
     )
     d = json.loads(r)
+    # 关键：进 4 次计划任务页后，存活句柄**不应增长**
     check(
-        "M1 进出计划任务页不再累积定时器", d["after"] <= d["base"] + 1, f"base={d['base']} after={d['after']}"
+        "M1 进出计划任务页不再累积定时器",
+        d["after"] <= d["base"],
+        f"进页前存活={d['base']} 进页后={d['after']} 泄漏={d['leaked']}",
     )
 
     # ---------- M2: 任务删除有确认 ----------
@@ -225,31 +250,66 @@ try:
 
     # ---------- M3: 弹窗焦点陷阱 ----------
     print("\n=== M3 弹窗焦点陷阱 ===")
+    # 必须用**真实按键**（CDP Input.dispatchKeyEvent），不能用合成 KeyboardEvent。
+    #
+    # 浏览器只对**可信（trusted）事件**执行默认动作。合成的
+    # `new KeyboardEvent('keydown',{key:'Tab'})` **不会移动焦点**；
+    # 而焦点陷阱只在 activeElement===first/last 时才 preventDefault+focus()。
+    # 所以合成事件既不触发默认动作、也不满足 first/last 条件 → `escaped` 恒为 false，
+    # **整个焦点陷阱删掉这条门禁也照样 PASS**（反向验证确认过是假门禁）。
+    #
+    # 测两个弹窗：askConfirm（6 处在用的统一确认框）与 scheduleDialog（计划任务）。
+    # 后者原来**根本没有焦点陷阱**（只有 Esc），是这次审计发现的真实 a11y 缺陷。
+    c.eval("void go('tasks');'ok'")
+    c.wait_for("!!document.querySelector('[onclick*=\"deleteJob\"]')")
+    time.sleep(0.5)
+    # 触发 askConfirm（删除任务的二次确认）
+    c.eval("(()=>{const b=document.querySelector('[onclick*=\"deleteJob\"]'); if(b)b.click(); return !!b})()")
+    c.wait_for("!!document.querySelector('.modal.on')")
+    time.sleep(0.4)
+
+    def _probe_trap(presses: int, shift: bool) -> tuple[bool, str]:
+        """按 N 次 Tab，检查焦点是否逃出弹窗。"""
+        for _ in range(presses):
+            c.press_key("Tab", shift=shift)
+            time.sleep(0.06)
+            st = c.eval(
+                """(()=>{const m=document.querySelector('.modal.on');
+                  if(!m) return JSON.stringify({noModal:true});
+                  const ae=document.activeElement;
+                  return JSON.stringify({inside: !!(ae&&m.contains(ae)),
+                    tag: ae?ae.tagName+'.'+ae.className:null});})()"""
+            )
+            s = json.loads(st)
+            if s.get("noModal"):
+                return False, "弹窗意外关闭"
+            if not s.get("inside"):
+                return True, str(s.get("tag"))
+        return False, ""
+
+    escaped, where = _probe_trap(8, False)
+    escaped_back, where_back = (False, "") if escaped else _probe_trap(4, True)
+
+    c.eval(
+        "(()=>{const m=document.querySelector('.modal.on'); if(m){const b=m.querySelector('[data-r=\"0\"]'); if(b)b.click();} return 'ok'})()"
+    )
+    time.sleep(0.3)
+    check("M3 askConfirm 焦点不逃出（Tab）", not escaped, f"逃出={escaped} 落到={where}")
+    check("M3 askConfirm 焦点不逃出（Shift+Tab）", not escaped_back, f"逃出={escaped_back} 落到={where_back}")
+
+    # 再测计划任务对话框（原来无陷阱，已补）
     c.eval("void go('schedule');'ok'")
-    time.sleep(1.6)
-    r = c.eval(
-        """(async()=>{
-          const b=document.querySelector('#sc-add'); if(!b) return JSON.stringify({err:'no-btn'});
-          b.click(); await new Promise(r=>setTimeout(r,500));
-          const m=document.querySelector('.modal.on'); if(!m) return JSON.stringify({err:'no-modal'});
-          let escaped=false;
-          for(let i=0;i<8;i++){
-            const ae=document.activeElement;
-            if(ae && !m.contains(ae)){ escaped=true; break; }
-            // 模拟 Tab
-            document.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
-            await new Promise(r=>setTimeout(r,30));
-          }
-          const ae=document.activeElement;
-          const inside = ae && m.contains(ae);
-          const info={escaped, inside, activeTag:ae?ae.tagName+'.'+ae.className:null};
-          m.querySelector('[data-r="0"]').click();
-          return info;})()"""
+    c.wait_for("!!document.querySelector('#sc-add')")
+    time.sleep(0.4)
+    c.eval("(()=>{const b=document.querySelector('#sc-add'); if(b)b.click(); return !!b})()")
+    c.wait_for("!!document.querySelector('.modal.on')")
+    time.sleep(0.4)
+    esc2, where2 = _probe_trap(10, False)
+    c.eval(
+        "(()=>{const m=document.querySelector('.modal.on'); if(m){const b=m.querySelector('#sd-cancel'); if(b)b.click();} return 'ok'})()"
     )
-    d = r if isinstance(r, dict) else json.loads(r)
-    check(
-        "M3 焦点不会逃出弹窗", not d.get("escaped"), f"escaped={d.get('escaped')} active={d.get('activeTag')}"
-    )
+    time.sleep(0.3)
+    check("M3 计划任务对话框焦点不逃出", not esc2, f"逃出={esc2} 落到={where2}")
 
     # ---------- M4: 抽屉焦点 ----------
     print("\n=== M4 抽屉焦点 ===")

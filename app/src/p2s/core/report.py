@@ -33,6 +33,23 @@ def verdict_of(asset: dict) -> dict:
     if isinstance(vv, dict) and vv:
         return vv
 
+    # 主机侧已确认「无法判定」时，**不能**用版本号重算覆盖它。
+    #
+    # 原来这里完全不看 exposure == "unknown"，于是：
+    #   Agent 上报因补丁标志与版本号矛盾而降级为 unknown（需人工核对），
+    #   报告却用版本号重新算成 patched → HTML 写"未发现低于修复基线的
+    #   PHP 资产"。**交付给客户的报告比台账更"安全"，方向错了。**
+    #
+    # 主机侧取证能读到实际安装的二进制与生效配置，它的"无法判定"比
+    # 版本号更可信 —— 版本号只是声明。
+    if asset.get("host_verified") and asset.get("exposure") == "unknown":
+        return {
+            "status": "unknown",
+            "needs_action": False,
+            "version": asset.get("php_version"),
+            "reason": asset.get("host_reason") or "主机侧取证无法判定该安装点是否含修复，需人工确认",
+        }
+
     ver = asset.get("php_version")
     if not ver:
         return {}
@@ -52,11 +69,27 @@ def verdict_of(asset: dict) -> dict:
 
 
 def is_exposed(asset: dict) -> bool:
-    """这条资产是否需要按「低于修复基线」处置。"""
+    """这条资产是否需要按「低于修复基线」处置。
+
+    主机侧判 `unknown` 的资产**不算**暴露 —— 但也绝不能算"已确认安全"。
+    报告应把它列进"待确认"，而不是当成"未发现低于修复基线的资产"。
+    """
     if asset.get("exposure") == "exposed":
         return True
+    if asset.get("host_verified") and asset.get("exposure") == "unknown":
+        # 主机侧无法判定：不进"已确认暴露"，但要进"待确认"
+        return False
     vv = verdict_of(asset)
     return vv.get("status") in ("vulnerable", "eol_unpatchable", "eol_backport_available")
+
+
+def needs_manual_review(asset: dict) -> bool:
+    """这条资产是否需要人工复核（主机侧无法判定）。
+
+    报告必须单独列出这类资产 —— 否则它们会同时从"已确认暴露"和
+    "整改建议"两个清单里消失，客户以为一切正常。
+    """
+    return bool(asset.get("host_verified")) and asset.get("exposure") == "unknown"
 
 
 @dataclass
@@ -219,10 +252,32 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
     """客户可读的 HTML 报告：浅色、可打印、结论 + 证据 + 整改建议三段式。"""
 
     def esc(s: Any) -> str:
-        return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        # 必须转义引号：只转 & < > 是不够的 —— 属性值用单引号包裹时，
+        # 输入里的 `'` 能提前闭合属性、注入 onmouseover 之类的事件处理器。
+        # （实测：severity='low\' onmouseover=\'alert(1)' 能逃逸出 class 属性。）
+        return (
+            str(s)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+            .replace("'", "&#39;")
+        )
 
     def badge(risk: str) -> str:
-        return {"critical": "严重", "high": "高危", "medium": "中危", "low": "低危"}.get(risk, risk or "-")
+        # **白名单**：未知取值不能回显原文。
+        #
+        # 原来写 `.get(risk, risk or "-")` —— 未知值原样返回，而调用处
+        # （第 246 行）把返回值**直接插进 HTML 文本位置、不经 esc()**。
+        # severity 来自 Agent 上报（攻击者可控）→ 存储型 XSS：
+        # 管理员打开报告即执行，实测已复现 `<img src=x onerror=...>`。
+        return {"critical": "严重", "high": "高危", "medium": "中危", "low": "低危"}.get(risk, "-")
+
+    def risk_class(risk: Any) -> str:
+        # class 属性同样走白名单：未知值不能原样进 class（脏数据，且会让人
+        # 误以为那是一种合法的风险等级）。esc() 能挡住引号逃逸，但挡不住
+        # "把任意字符串写进 class"这件事本身。
+        return str(risk) if str(risk) in ("critical", "high", "medium", "low") else "low"
 
     counts = result.severity_counts
     assets = list(result.assets or [])
@@ -234,7 +289,7 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
             f"<td>{esc(verdict_of(a).get('version') or '-')}</td>"
             f"<td>{esc((a.get('fingerprint') or {}).get('sapi_label') or a.get('sapi') or '-')}</td>"
             f"<td>{esc(verdict_of(a).get('status') or '-')}</td>"
-            f"<td><span class='tag {esc(a.get('risk') or 'low')}'>{badge(a.get('risk'))}</span></td></tr>"
+            f"<td><span class='tag {risk_class(a.get('risk'))}'>{badge(a.get('risk'))}</span></td></tr>"
             for a in assets
         )
         or "<tr><td colspan='5' class='empty'>本次未发现可评估的 Web 资产</td></tr>"
@@ -243,7 +298,7 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
     finding_rows = (
         "".join(
             f"<tr><td class='mono'>{esc(f.get('rule_id'))}</td><td>{esc(f.get('rule_name'))}</td>"
-            f"<td><span class='tag {esc(f.get('severity') or 'low')}'>{badge(f.get('severity'))}</span></td>"
+            f"<td><span class='tag {risk_class(f.get('severity'))}'>{badge(f.get('severity'))}</span></td>"
             f"<td class='mono'>{esc(f.get('ip') or '-')}</td>"
             f"<td class='evi'>{esc(redact(str(f.get('evidence') or '')[:200]))}</td></tr>"
             for f in result.findings
@@ -265,6 +320,24 @@ def to_html(result: ScanResult, path: str | Path) -> Path:
             + (f" 该站点以 <code>{esc(sapi)}</code> 方式运行，升级后需重启对应服务。" if sapi else "")
             + " 升级完成后重新扫描，确认状态变为「已修复」。</li>"
         )
+
+    # 主机侧判 unknown 的资产必须**单独列出** —— 不能让它们从报告里消失。
+    #
+    # 否则这类资产既不进"已确认暴露"、也不进整改建议，客户看到的是
+    # "未发现低于修复基线的 PHP 资产"，而实际上是有机器**没查清楚**。
+    # 那是把"不知道"说成"没问题"。
+    pending = [a for a in assets if needs_manual_review(a)]
+    if pending:
+        items = []
+        for a in pending:
+            tgt = a.get("host") or a.get("url") or "该资产"
+            rsn = a.get("host_reason") or verdict_of(a).get("reason") or "无法判定"
+            items.append(f"<li><b>{esc(tgt)}</b>：{esc(str(rsn)[:160])}</li>")
+        advice.append(
+            "<li><b>以下资产主机侧取证无法判定，必须人工复核</b>"
+            "（不能视为安全，也不能直接算暴露）：<ul>" + "".join(items) + "</ul></li>"
+        )
+
     if not advice:
         advice.append("<li>本次未发现低于修复基线的 PHP 资产；建议保持定期复扫，持续覆盖新增资产。</li>")
     advice.append(

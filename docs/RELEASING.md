@@ -50,7 +50,25 @@
 | `tests/test_version.py::test_version_matches_pyproject` | 1 ↔ 2 |
 | `tests/test_version.py::test_version_in_changelog` | 1 ↔ 3（CHANGELOG **首条**必须是当前版本） |
 | `tests/test_doc_freshness.py::test_version_badge_matches_package` | 1 ↔ 4 |
+| `tests/test_deploy_version.py` | Dockerfile / compose **不许写死版本号**（必须用 `P2S_VERSION` 注入） |
 | `.github/workflows/release.yml` 第一步 | tag 名 ↔ 1 |
+
+### 部署清单的版本号：不要写死
+
+`Dockerfile` 与 `docker-compose.yml` 的版本**从 `P2S_VERSION` 环境变量注入**，
+不写死 —— 写死必漂移（历史上就是写死 `1.6.8`，包版本到 1.7.x 也没人发现）。
+
+构建镜像时传版本：
+
+```bash
+cd app
+export P2S_VERSION="$(python -c 'import p2s; print(p2s.__version__)')"
+docker compose build
+# 或直接
+docker build --build-arg P2S_VERSION="$P2S_VERSION" -t "p2s-console:$P2S_VERSION" .
+```
+
+不传时默认 `dev` —— 这样本地试验不会误标成正式版本。
 
 ---
 

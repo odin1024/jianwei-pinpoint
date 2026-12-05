@@ -207,6 +207,33 @@ _login_failures: dict[str, list[float]] = {}
 _login_lock = threading.Lock()
 
 
+def _rate_limit_key(raw_ip: str) -> str:
+    """把限流键规范化成合法 IP，否则归入共享桶。
+
+    为什么必须规范化
+    ----------------
+    限流键会进 `_login_failures` 字典。如果调用方传进来的是**任意字符串**
+    （比如被伪造的 X-Forwarded-For），攻击者每次换一个值就能得到一个全新的
+    桶 —— 限流形同虚设；同时字典会**无限增长**（内存 DoS）。
+
+    所以这里只接受能被 `ipaddress` 解析的值，其余一律归入 `unknown` 共享桶。
+    归入共享桶意味着"任何异常来源共享同一个限流额度"，比"每人一个无限桶"
+    安全得多。
+    """
+    if not raw_ip:
+        return "unknown"
+    try:
+        import ipaddress
+
+        # 归一化（IPv4-mapped IPv6 折叠成 IPv4），避免同一来源多个表示
+        addr = ipaddress.ip_address(raw_ip.strip())
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+            addr = addr.ipv4_mapped
+        return str(addr)
+    except (ValueError, TypeError):
+        return "unknown"
+
+
 def _prune_login_failures(now: float) -> None:
     cutoff = now - LOGIN_WINDOW
     for ip, stamps in list(_login_failures.items()):
@@ -219,22 +246,25 @@ def _prune_login_failures(now: float) -> None:
 
 def _record_login_failure(ip: str) -> None:
     now = time.time()
+    key = _rate_limit_key(ip)
     with _login_lock:
         _prune_login_failures(now)
-        _login_failures.setdefault(ip or "unknown", []).append(now)
+        _login_failures.setdefault(key, []).append(now)
 
 
 def _clear_login_failures(ip: str) -> None:
+    key = _rate_limit_key(ip)
     with _login_lock:
-        _login_failures.pop(ip or "unknown", None)
+        _login_failures.pop(key, None)
 
 
 def _login_blocked(ip: str) -> bool:
     """该来源当前是否应被拒绝（超过失败阈值且仍在退避窗口内）。"""
     now = time.time()
+    key = _rate_limit_key(ip)
     with _login_lock:
         _prune_login_failures(now)
-        stamps = _login_failures.get(ip or "unknown") or []
+        stamps = _login_failures.get(key) or []
         if len(stamps) < LOGIN_MAX_FAILURES:
             return False
         # 指数退避：失败越多，等得越久（上限 30 秒）

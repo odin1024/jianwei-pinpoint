@@ -14,8 +14,14 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 # ---- 运行阶段 ----
 FROM python:3.12.8-slim
+# 版本标签从 pyproject.toml 动态读取，不写死。
+#
+# 写死会漂移：之前这里是 `org.opencontainers.image.version="1.6.8"`，
+# 而包版本早已到 1.7.x —— 镜像标签长期挂着旧版本号，运维按标签判断
+# "这是哪个版本"会被误导。而且没有任何门禁覆盖 Dockerfile（审计 P1-4）。
+ARG P2S_VERSION=dev
 LABEL org.opencontainers.image.title="p2s" \
-      org.opencontainers.image.version="1.6.8" \
+      org.opencontainers.image.version="${P2S_VERSION}" \
       org.opencontainers.image.description="php2shell 检测控制台 (CVE-2026-109618 / CVE-2026-109619)"
 
 RUN useradd -r -u 10001 -m -d /app p2s && \

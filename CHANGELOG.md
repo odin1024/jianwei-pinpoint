@@ -33,6 +33,88 @@
 
 ---
 
+## [1.8.0] - 2026-12-06
+
+主题：**多维度全面审计发现的问题全部修复 —— 5 条 P0 逻辑/安全 + 3 条假门禁 + 2 条 P1 安全**
+
+本轮由一次五路并行审计（安全 / 逻辑 / 架构 / 测试 / 文档）驱动。
+**审计基线**：pytest 774 passed · ruff 全绿 · 9 道 UI 门禁全绿 —— 而下面这些
+缺陷**门禁一个都没能发现**。其中三条是"门禁报了 PASS 但什么都没测"。
+
+### 一、安全（4 条，均已实证复现）
+
+| # | 问题 | 修复 |
+|---|---|---|
+| S-1 | **加固包命令注入 → 运维以 root 执行即 RCE**。`hardening.build_pack()` 把 `host` 裸插值进 shell 注释行，含换行的 host 会让注入内容变成**独立可执行语句**，且位于 `set -eu` **之前**（`set -eu` 拦不住）。攻击链：持 Agent 令牌上报带换行的 `ip` → 管理员下载加固包 → 运维 `sudo sh harden.sh`。Windows 版同样成立 | **两层防护**：① 入口收口 `agent_api._safe_host_id`（拒绝控制字符 + 白名单 + 长度上限），挡住所有下游；② 纵深防御 `hardening._assert_safe_for_script`（POSIX 与 Windows 都拦）。**拒绝而非清洗** —— 清洗会让人误以为输入被安全处理了 |
+| S-2 | **HTML 报告存储型 XSS → 管理员权限被接管**。`report.esc()` 只转义 `&<>` **不转义引号**（单引号属性可逃逸）；`badge()` 对未知取值**原样返回**且直接插进 HTML 文本位置。`severity` 来自 Agent 上报（攻击者可控），报告与控制台**同源** → 脚本能带会话 Cookie 读全部资产、发起扫描、下载加固包 | ① `esc()` 补 `&quot;` / `&#39;`；② `badge()` 改白名单（未知值回显 `-`）；③ 新增 `risk_class()` 让 class 属性也走白名单；④ 入口对 `severity` 做枚举校验、`kind`/`detail` 去控制字符 + 截断；⑤ HTML 报告端点加 **CSP**（`default-src 'none'; sandbox`）作纵深防御 |
+| S-3 | **登录限流被 `X-Forwarded-For` 完全绕过**。限流键用 `request.client.host`，而 uvicorn 默认 `proxy_headers=True` 会信任回环的 XFF 并改写它；控制台默认绑 127.0.0.1，所以每个 XFF 都是全新限流桶。**实测：不带 header 第 9 次 429；带 header 时 30 次全是 401** | ① `cli.py` / `console/__main__.py` 显式 `proxy_headers=False`；② 登录端点改用 `request.scope["client"]`（ASGI 原始值，不受中间件影响）——不依赖"调用方记得关"；③ `deps._rate_limit_key` 对键做 IP 校验，**非 IP 一律归入共享桶**（否则任意字符串当键既绕过限流又让字典无限增长）。实测修复后换 XFF 第 9 次即 429 |
+| S-4 | **证书取证依赖未声明 → 干净安装后静默失效**。`discovery._tls_info` import `cryptography`，但 pyproject 注释写着"核心只依赖 httpx"，锁文件也没有，Makefile 的 `lock:` 目标甚至**主动把它当 cloudtest 闭包过滤掉**。缺依赖时 `except Exception: pass` 吞掉 → T1 级证据「TLS 证书 CN/O」拿不到，厂商判定悄悄降级。开发机"能用"纯属偶然（paramiko 闭包带入） | ① `cryptography` 进核心依赖 + 锁文件（含 `cffi`）；② Makefile 不再过滤它；③ 缺依赖时**明确告警**而非静默降级（告警说明会丢失 T1 证据）；④ NOTICE 补依赖清单 |
+
+### 二、逻辑（5 条 P0，共同主题：不能把"不知道"说成"安全"）
+
+产品核心原则是"所有失败降级为 `unknown`，永不降级为 `safe`"。这五条都违反了它。
+
+| # | 问题 | 修复 |
+|---|---|---|
+| L-1 | **changelog 主机级信号覆盖逐安装点证据 → 漏报**。`if changelog_hit:` 用**主机级**信号无条件覆盖**每一个**安装点，且执行在补丁标志**之后**。实测：一台同时装了「发行版 php（changelog 命中）」与「源码编译 8.2.34（`patch_flag=bool(false)`）」的机器，两个安装点都被判 `patched`，整台 `risk=low` | **逐安装点归属 + 冲突降级**：① 优先用本安装点自己的 `changelog_hit`（hostcheck 已逐点记录）；② 主机级信号只在单安装点时兜底；③ 与 `patch_flag` 矛盾（标志说不存在、changelog 说已修）时**降级 `unknown`** 并标 `conflict`，绝不判 `patched`；④ 多安装点无法归属时标 `changelog_unattributed` |
+| L-2 | **二进制取证字段序列化时全部丢失**。`PhpInstall` 是 dataclass，但 `patch_flag`/`build_id`/`build_time`/`toolchain` 用**动态属性**赋值，而 `to_dict()` 走 `asdict()` 只导出**已声明字段**；`HostReport.to_dict()` 也没有 `php_changelog_hit`。后果：`apply_patch_flag` 的降级分支永不执行 → 版本号被改但没打补丁的机器判 `patched`（漏报）。赋值还包在 `try/except: pass` 里，掩盖了"赋值成功但导不出去" | 四个字段 + `changelog_hit` 声明为正式字段；`HostReport` 加 `php_changelog_hit` 并导出；删除掩盖问题的 `try/except` |
+| L-3 | **报告渲染把 `unknown` 变 `patched`**。`verdict_of` 只单向修正 `exposure=="exposed"`，完全忽略 `unknown` → 主机侧因证据矛盾降级 unknown 的资产，被报告用版本号重算成 `patched`，HTML 写"本次未发现低于修复基线的 PHP 资产"。**交付给客户的报告比台账更"安全"，方向错了** | `verdict_of` 对 `host_verified + unknown` 直接返回 unknown（不再用版本号重算）；新增 `needs_manual_review()`；HTML 报告把这些资产列进**独立的「必须人工复核」清单** —— 否则它们会同时从"已确认暴露"和"整改建议"里消失 |
+| L-4 | **远程扫描覆盖主机侧结论与处置状态**。落库只保留 4 个字段（id/group/owner/first_seen），`host_verified`/`host_report`/`remediation_status`/`note`/`hardening_status` 全被远程推断覆盖；`alive=False` 还**硬删除**资产（连同整改数据）。远程探测看不到反代后面的 PHP，它的"没找到"不能推翻主机侧的"找到了" | ① 新增 `_preserve_host_side()`：保留主机侧证据与处置状态；主机侧已确认 exposed 时**不被远程的 not_php 覆盖**（标 `_remote_downgraded` 说明原因）；② 离线改为**软标记**（`alive=False` + `gone_since` + `gone_count`），不再硬删除；③ `api_rescan` 同样保留（且不再清空用户备注、离线不覆盖） |
+| L-5 | **检测失败被判 `low` 风险**。`installs` 为空就直接判 `not_php` + `risk=low`，但空可能是采集没跑完（PATH 极简 / 非标准路径 / 容器清点被预算跳过）。`errors` 字段一直在采，却**从不参与判定**。检测失败被渲染成"低风险" | 新增 `_collection_incomplete()`：`errors` 非空时判 `unknown`（不能判 `not_php`）；全部 patched 但采集未完成时也降级（无法排除遗漏的安装点）；`HostReport.risk` 在 `errors` 非空时不给 `low` |
+
+**顺带发现的第三个问题**：`parse_patch_flag` 只认 `var_dump` 形态（`bool(false)`），不认 `str(bool)`（`"True"`/`"False"`）—— 而 `hostcheck` 产出的正是布尔值。于是 hostcheck 路径（控制台本地取证、CLI `p2s host`）的补丁标志**整条静默失效**。已修。
+
+### 三、假门禁（3 条 —— 门禁报了 PASS 但什么都没测）
+
+这是本轮最需要警惕的一类：**它们让人以为有保护，实际没有**。
+
+| # | 门禁 | 为什么无效 | 修复 |
+|---|---|---|---|
+| G-1 | `check_ui_interaction` M1「定时器泄漏」 | 探针数 `Object.keys(window)` 里匹配 `_p2s\|Sched` 的**属性名个数**，但 `setInterval` 返回**数字句柄**、不是属性；`ops.js` 只用一个变量 `window._p2sSchedTimer`（进出都是同一个属性名）→ 无论泄漏多少 interval，计数恒定不变。断言 `after <= base+1` 永远成立 | 改为**包装 setInterval/clearInterval 统计存活句柄**（唯一能真正观测泄漏的方式） |
+| G-2 | `check_ui_interaction` M3「焦点陷阱」 | 用合成 `KeyboardEvent` 派发 Tab。浏览器只对**可信事件**执行默认动作，合成事件焦点不动；而陷阱只在 `activeElement===first/last` 时才动作 → `escaped` 恒为 false。**整个陷阱删掉也 PASS** | 改用 CDP `Input.dispatchKeyEvent` 发**真实按键**；同时测 `askConfirm`（6 处在用）与 `scheduleDialog` |
+| G-3 | `verify_console.py` 日志路径白名单 | `check(True, "白名单外的日志路径被拒绝", "跳过：…不存在")` —— 什么都没测却记一条 **PASS** 进入通过计数。精简容器里这条安全断言静默显示"通过" | 改用 `tempfile` 在白名单外造**真实文件**再断言 403（任何平台都成立） |
+
+**修复后做了反向验证**（把被测代码故意改坏，确认门禁能抓到）：
+```
+基线（代码正常）              -> PASS ✓
+删掉 ops.js 的定时器清理      -> M1 FAIL ✓（修之前 PASS）
+删掉 askConfirm 的焦点陷阱    -> M3 FAIL ✓（修之前 PASS）
+```
+
+**顺带发现的产品缺陷**：`scheduleDialog`（计划任务对话框）**根本没有焦点陷阱**（只有 Esc）—— Tab 会跑到背景页面，键盘用户会"丢失"自己在弹窗里的位置。已补齐（焦点进入 + Tab 循环 + 关闭还原）。
+
+### 四、测试补强（+181 条，774 → 955）
+
+| 新增测试 | 覆盖什么 |
+|---|---|
+| `test_hardening_http.py`（25） | 加固生命周期 **6 个端点**此前零 HTTP 覆盖（`pack`/`pending`/`request`/`receipt`/`revoke`/`k8s`）—— 路由层 `NameError`、鉴权绕过、票据重放只在"点了没反应/500"层面才被发现。新增 `anon_client` fixture（`auth_client` 复用同一实例并已登录，用它断言"未登录应 401"会永远失败 —— 实测踩过） |
+| `test_report_download.py`（18） | 报告下载端点此前**零引用**（pytest 与所有门禁脚本都没有）；前端用裸 `fetch` 所以一致性门禁也看不到。新增三种格式 + CSP 断言 + 路径穿越防护 |
+| `test_hardening_injection.py`（36） | 注入向量 × 两层防护 × **正常值不被误伤**（安全修复最常见的翻车是过度拒绝） |
+| `test_report_xss.py`（26） | XSS payload × 文本位置 × 属性位置 × 入口枚举校验 |
+| `test_login_ratelimit.py`（17） | 限流键规范化：伪造值全部归入同一桶（防"换 header 换桶"）、真实 IP 各自一桶 |
+| `test_changelog_attribution.py`（19） | 逐安装点归属 + 冲突降级 + `parse_patch_flag` 形态覆盖 |
+| `test_host_side_protection.py`（13） | L-3/L-4/L-5 三条：采集失败不判 low、主机侧不被覆盖、报告不声称安全 |
+| `test_cert_dependency.py`（8） | cryptography 必须在 pyproject + 锁文件里、Makefile 不得过滤它、缺失时必须告警 |
+| `test_body_limit.py`（14） | 按路径的请求体上限 + 中间件缺失必须告警 |
+| `test_deploy_version.py`（6） | Dockerfile / compose **不许写死版本号**（历史漂移到 1.6.8 无人发现） |
+
+**`test_doc_freshness.py` 的 `skip` 改 `fail`**：这条门禁历史上就因"README 写法不匹配正则"**静默跳过多年**（注释里还写着"曾经因为不接受加粗，这个门禁静默跳过了"）。修的是那一个具体写法，结构没变 —— 换成 `58 个用例文件（2026-12）`、`\`58\` 个用例文件`、`58 个测试文件` 全部又会跳过。实测确认。现在：找不到声明就 **fail**，正则放宽到接受所有这些变体。
+
+### 五、文档与部署
+
+- **请求体上限按路径区分**（文档审计 P0-1）：原来全局只有 4 MB，`MAX_UPLOAD_BYTES`(100MB) / `MAX_LOG_BYTES`(256MB) 是**死代码**（永远到不了那两道判断），而部署文档教客户把 nginx 配成 120m、UI 提示"单文件建议 ≤ 100MB" —— 客户按文档配完，>4MB 的日志照样 413。**文档教你配置却依然不可用**。现在 JSON 接口 4MB（防内存 DoS）/ 日志上传 100MB（满足真实需求）；中间件缺失时**明确告警**而非静默 `pass`
+- **FrankenPHP「已支持」改为如实说明**：代码里只有一条 Caddy 的 `Server` 头指纹，**没有 SAPI 识别**（`_detect_sapi` 只认 LiteSpeed/Apache/IIS，其余兜底成 `fpm`）。三处文档改为"未单独识别，按 fpm 兜底"
+- **Dockerfile / compose 版本号不再写死**：原来写死 `1.6.8`，包版本早已到 1.7.x —— 镜像标签长期挂旧版本号，运维按标签判断版本会被误导。现在从 `P2S_VERSION` 注入，并加门禁防止再写死
+- **立项文档加「历史快照」横幅**：`docs/01-立项/` 的门面文档让读者"先跑起来"（`python run_demo.py`），而该文件**不存在**；`QUICKSTART.md` 整篇是死文档（`p2s scan`/`hunt`、`--i-have-authorization`、`lab/`+`detectors/` 目录树全都没有）。现在明确标注"历史快照，不要照着操作"并指向当前文档
+- 修正 `test_env_isolation.py` 里**我自己写错的注释**：原注释说"测试存在顺序依赖，单独跑会 KeyError"—— 实测那 5 个有状态测试文件**全部能独立通过**（22/7/46/26/22 passed）。真实原因是我选错了子集（缺了建立前置数据的测试文件），不是顺序依赖
+
+### 六、回归
+
+pytest **955 passed**（774 → 955，+181）；ruff check + format 通过；
+9 道 UI 门禁全部 exit=0（含修好的 M1/M3）；载荷守护通过。
+
+---
+
 ## [1.7.4] - 2026-12-04
 
 主题：**修掉 CI 上的随机失败 —— 测试污染全局环境变量**

@@ -122,12 +122,20 @@ def pytest_sessionfinish(session, exitstatus):
 """
 
 
-#: 探针要跑的测试范围。
+#: 探针要跑的测试范围（空 = 完整套）。
 #:
-#: 为什么必须跑**完整套**而不是子集：测试之间存在**顺序依赖** ——
-#: 单独跑 `test_contract.py` 会因为缺少前面测试留下的台账/任务数据而报
-#: `KeyError: 'jobs'`、`KeyError: 'changes'`。子集方案会让"套件失败"与
-#: "环境污染"两件事混在一起，报错反而更难读。
+#: 曾经试过用"关键子集"来省时间（完整套约 3 分钟），结果是子集**失败**：
+#: `test_contract.py` 单独跑时报 `KeyError: 'jobs'`、`KeyError: 'changes'`。
+#:
+#: 当时的结论写成"测试之间存在顺序依赖"—— **这个归因是错的**。
+#: 后续实测（架构审计 F-13）：`test_contract.py` / `test_changes.py` /
+#: `test_verdict_consistency.py` / `test_console.py` / `test_api_smoke.py`
+#: **全部能独立通过**（22 / 7 / 46 / 26 / 22 passed）。
+#:
+#: 真实原因是：那个子集里缺了**建立前置数据**的测试文件（`test_api_smoke.py`
+#: 等），而它们本身完全能独立跑。是我选错了子集，不是测试有顺序依赖。
+#:
+#: 所以现在跑完整套 —— 代价是每轮多 3 分钟，但结论可靠。
 FOCUS_SUBSET: list[str] = []
 
 

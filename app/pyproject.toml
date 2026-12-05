@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "p2s"
-version = "1.7.4"
+version = "1.8.0"
 description = "php2shell (CVE-2026-109618 / CVE-2026-109619) detection & exposure assessment toolkit"
 readme = "README.md"
 # 真实下限由依赖决定：starlette 1.10 需 >=3.11，fastapi/pydantic/pytest 需 >=3.10。
@@ -14,10 +14,20 @@ license = { text = "Apache-2.0" }
 authors = [{ name = "见微 Pinpoint contributors" }]
 keywords = ["php", "security", "cve-2026-109618", "cve-2026-109619", "php2shell", "vulnerability-detection"]
 
-# 核心只依赖 httpx：规则库是 Python 数据、报告是字符串模板，
+# 核心依赖 httpx：规则库是 Python 数据、报告是字符串模板，
 # 之前声明的 pyyaml / jinja2 在 src 里一次都没 import 过。
+#
+# cryptography 是**证书取证的必需依赖**（discovery._cert_fields 解析
+# X.509 拿 subject / issuer / SAN / 自签名判定）—— 这些字段是 T1 级证据
+# （README 明确写了"TLS 证书 CN/O"），厂商判定的重要来源。
+#
+# 之前没声明它：干净 venv 装完 `import cryptography` 抛 ImportError，
+# 而调用处包在 `except Exception: pass` 里 → **证书取证静默失效**，
+# 设备识别悄悄降级到 T2/T3，而文档还在承诺 T1。（实测确认过。）
+# 开发机"能用"纯属偶然（paramiko 闭包带入）。
 dependencies = [
     "httpx>=0.24,<1",
+    "cryptography>=41",
 ]
 
 [project.optional-dependencies]

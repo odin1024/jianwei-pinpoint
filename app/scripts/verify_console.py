@@ -105,13 +105,25 @@ def main() -> int:
         # 8) 日志路径白名单
         # 必须选"当前系统上确实存在、但在日志白名单之外"的文件：
         #   不存在 → 400（日志文件不存在）；存在但越界 → 403（不在允许目录内）
-        # 写死 C:\Windows\win.ini 在 Linux 上一定拿到 400（CI 曾因此失败）。
-        outside = r"C:\Windows\win.ini" if sys.platform == "win32" else "/etc/os-release"
-        if not Path(outside).exists():
-            check(True, "白名单外的日志路径被拒绝", f"跳过：{outside} 不存在")
-        else:
-            r = c.post("/api/jobs", json={"kind": "logs", "path": outside})
-            check(r.status_code == 403, "白名单外的日志路径被拒绝", str(r.status_code))
+        #
+        # 原来写死 C:\Windows\win.ini / /etc/os-release，文件不存在时走
+        # `check(True, ...)` —— **什么都没测却记一条 PASS**。那是假门禁：
+        # 在精简容器（无 /etc/os-release）里，"日志路径白名单"这条安全断言
+        # 会静默显示"通过"。
+        #
+        # 现在自己在系统临时目录造一个真实文件：临时目录必然在日志白名单之外
+        # （白名单是项目内的 logs/ examples/ samples/），且任何平台都存在。
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            outside = Path(td) / "p2s-verify-outside.log"
+            outside.write_text('127.0.0.1 - - [01/Jan/2026:00:00:00 +0000] "GET / HTTP/1.1" 200 1\n')
+            r = c.post("/api/jobs", json={"kind": "logs", "path": str(outside)})
+            check(
+                r.status_code == 403,
+                "白名单外的日志路径被拒绝",
+                f"HTTP {r.status_code}（期望 403）路径={outside}",
+            )
 
         # 9) 上传并分析
         sample = Path(args.sample)

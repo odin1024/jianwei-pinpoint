@@ -26,7 +26,7 @@ CI 矩阵（`.github/workflows/ci.yml`）覆盖 ubuntu / windows / macos × Pyth
 | Apache + mod_proxy_fcgi | 🟠 高 | Apache 头 + FPM 错误页 | ✅ | ✅ | ✅ | |
 | Microsoft IIS + php-cgi | 🟠 高 | `Server: Microsoft-IIS` | ✅ | ✅ | ✅ | |
 | LiteSpeed / OpenLiteSpeed | 🟡 中 | `Server: LiteSpeed` | ✅ | ✅ | ✅ | 建模类似 FPM |
-| FrankenPHP | 🟠 高 | `Server: FrankenPHP` / Caddy | ✅ | ✅ | ✅ | 与 mod_php 行为同构 |
+| FrankenPHP / Caddy | 🟠 高 | `Server: Caddy`（**仅指纹，无 SAPI 识别**） | ✅ | ⚠️ 归为 `fpm` | ⚠️ 同 L2 | 官方称与 mod_php 同构（很可能易受影响）；本工具按 `fpm` 兜底评估，风险偏保守 |
 | OpenResty | 🟠 高 | `Server: openresty` | ✅ | ✅ | ✅ | |
 
 ### 应用与 CMS

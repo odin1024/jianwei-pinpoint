@@ -198,9 +198,28 @@ function scheduleDialog(item, done){
     <div class="mfoot"><button class="btn" id="sd-cancel">取消</button>
       <button class="btn primary" id="sd-ok">保存</button></div>`;
   bg.appendChild(box); document.body.appendChild(bg);
-  const close=()=>{document.removeEventListener('keydown',onKey);bg.remove()};
-  // Esc 关闭（与统一确认弹窗一致）
-  const onKey=e=>{ if(e.key==='Escape') close() };
+  // 焦点管理：打开时移进对话框、Tab 在内部循环、关闭时还原。
+  //
+  // 原来这里只有 Esc 处理，**没有焦点陷阱** —— 按 Tab 会跑到背景页面上，
+  // 键盘用户会"丢失"自己在弹窗里的位置（a11y 缺陷）。
+  // askConfirm 有陷阱，这里补齐保持一致。
+  const prevFocus=document.activeElement;
+  const focusables=()=>[...box.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+    .filter(el=>!el.disabled&&el.offsetParent!==null);
+  requestAnimationFrame(()=>{ const f=focusables(); if(f.length) f[0].focus() });
+  const close=()=>{
+    document.removeEventListener('keydown',onKey); bg.remove();
+    // 关闭后把焦点还给触发它的元素（否则键盘用户会回到页面顶部）
+    if(prevFocus&&prevFocus.focus) try{prevFocus.focus()}catch(_){}
+  };
+  const onKey=e=>{
+    if(e.key==='Escape'){ close(); return }
+    if(e.key!=='Tab') return;
+    const f=focusables(); if(!f.length) return;
+    const first=f[0], last=f[f.length-1];
+    if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus() }
+    else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus() }
+  };
   document.addEventListener('keydown',onKey);
   bg.onclick=e=>{ if(e.target===bg) close() };
   $('#sd-cancel').onclick=close;

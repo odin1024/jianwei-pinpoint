@@ -78,7 +78,23 @@ def api_report(scan_id: str, fmt: str = "md") -> str:
     if not p.exists():
         raise HTTPException(status_code=404, detail="报告不存在")
     if f == "html":
-        return HTMLResponse(p.read_text(encoding="utf-8"))  # type: ignore[return-value]
+        # HTML 报告与控制台**同源**，所以即使内容里有漏网的脚本，浏览器也会
+        # 带着会话 Cookie 执行它 —— 那就是管理员权限被接管。
+        #
+        # 纵深防御：内容侧已做转义（report.esc 补引号、badge 白名单、
+        # agent_api 入口枚举校验），这里再加 CSP 把"万一漏了"的后果封死：
+        #   · default-src 'none' —— 禁止任何外部资源与脚本执行
+        #   · style-src 'unsafe-inline' —— 报告的内联样式要保留（可打印）
+        #   · sandbox —— 不允许脚本、弹窗、表单提交
+        return HTMLResponse(
+            p.read_text(encoding="utf-8"),
+            headers={
+                "Content-Security-Policy": (
+                    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )  # type: ignore[return-value]
     return p.read_text(encoding="utf-8")
 
 
@@ -102,6 +118,69 @@ def _resolve_hosts(hosts: list[str], cidr: str) -> list[str]:
     if cidr:
         out.extend(_expand_cidr(cidr))
     return list(dict.fromkeys(out))
+
+
+#: 远程扫描**不得覆盖**的字段：主机侧已确认的结论 + 人工维护的处置状态。
+#:
+#: 分三类：
+#:   · 主机侧证据（host_*）—— 远程探测看不到反代后面的 PHP，它的"没找到"
+#:     不能推翻主机侧的"找到了"。丢了就是漏报 + 取证链断裂。
+#:   · 处置状态（remediation_* / hardening_* / ignored_*）—— 人工维护，
+#:     扫描不该清空。丢了就是整改跟踪数据消失。
+#:   · 备注（note）—— 用户填的内容。
+_PRESERVE_HOST_SIDE = (
+    # 主机侧证据与结论
+    "host_verified",
+    "host_report",
+    "host_reason",
+    "host_issues",
+    "evidence_level",
+    "product_source",
+    "vendor_source",
+    # 人工维护的处置状态
+    "remediation_status",
+    "remediation_updated_at",
+    "ignored_reason",
+    "hardening_status",
+    # 用户备注
+    "note",
+)
+
+
+def _preserve_host_side(old: dict, rec: dict) -> None:
+    """把主机侧结论与处置状态从旧记录搬到新记录（原地修改 rec）。
+
+    为什么需要
+    ----------
+    `rec` 来自 `_asset_from_profile`（远程探测），它**没有**这些字段。
+    原来落库时只保留 id/group/owner/first_seen 四个字段，其余全被 `rec`
+    覆盖 —— 已确认 exposed 的主机会被远程推断的 not_php/low 覆盖（漏报），
+    host_report 里的取证证据被删除，remediation_status / note 等整改数据被清空。
+
+    主机侧结论**优先于**远程推断：本地取证能读到实际安装的二进制与生效配置，
+    远程只能看响应头。
+
+    另外：若旧记录是主机侧确认的暴露（host_verified + exposure=exposed），
+    而远程判 not_php / unknown，新记录必须保留 exposed —— 那才是更可信的结论。
+    """
+    for key in _PRESERVE_HOST_SIDE:
+        if key in old and old[key] not in (None, "", [], {}):
+            rec[key] = old[key]
+        elif key in old and key not in rec:
+            # 空值也保留"字段存在"这件事（如 host_report={}）
+            rec[key] = old[key]
+
+    # 结论优先：主机侧已确认的暴露不能被远程的"没找到 PHP"覆盖
+    if old.get("host_verified") and old.get("exposure") == "exposed":
+        if rec.get("exposure") in ("not_php", "unknown", "not_applicable"):
+            rec["exposure"] = old["exposure"]
+            rec["risk"] = old.get("risk") or rec.get("risk")
+            rec["remediation"] = old.get("remediation") or rec.get("remediation", [])
+            rec["evidence"] = old.get("evidence") or rec.get("evidence", [])
+            rec["_remote_downgraded"] = (
+                f"远程探测判 {rec.get('exposure')!r}，但主机侧已确认 exposed —— "
+                f"保留主机侧结论（远程看不到反代后面的 PHP）"
+            )
 
 
 _T1_SOURCES = {"title", "cert", "path", "www_auth", "brand"}
@@ -277,9 +356,23 @@ def _run_discover(job, params: dict) -> dict:
                 host = rec["host"]
                 old = by_host.get(host)
                 if not rec.get("alive"):
-                    # 离线 / 无有效协议响应：不写入台账；若之前存在，记为「消失」
+                    # 离线 / 无有效协议响应：**不能直接硬删除**。
+                    #
+                    # 一次网络抖动、扫描机被限速、quick=True 端口表变小，
+                    # 都会让已确认 exposed 的主机变成 alive=False。硬删除会连同
+                    # owner / note / remediation_status / change_history /
+                    # host_report 一起丢掉 —— 整改跟踪数据没了，主机恢复后
+                    # 变成全新资产（first_seen 重置）。
+                    #
+                    # 改为软标记：保留全部元数据，标 gone_since。连续多次确认
+                    # 消失才真删（由 UI/清理流程决定）。
                     if old is not None:
-                        by_host.pop(host, None)
+                        old["alive"] = False
+                        old.setdefault("gone_since", now)
+                        old["gone_count"] = int(old.get("gone_count") or 0) + 1
+                        old["last_checked"] = now
+                        # 结论必须保留主机侧的（远程探测看不到反代后面的 PHP）
+                        by_host[host] = old
                         changes.append({"host": host, "kind": "gone", "at": now, "fields": {}})
                     continue
                 diff = _diff_asset(old, rec)
@@ -299,11 +392,28 @@ def _run_discover(job, params: dict) -> dict:
                             "first_seen": old.get("first_seen", now),
                         }
                     )
+                    # 主机侧已确认的结论与处置状态**必须保留**，不能被远程推断覆盖。
+                    #
+                    # 原来只保留 4 个字段（id/group/owner/first_seen），其余全部被
+                    # `rec`（远程探测产出）覆盖。后果：
+                    #   · host_verified / host_report / host_reason / host_issues
+                    #     被删除 → 已确认 exposed 的主机变回远程推断的 not_php/low
+                    #     （漏报），且取证证据链断裂；
+                    #   · remediation_status / ignored_reason / note /
+                    #     hardening_status 被清空 → 整改跟踪数据丢失。
+                    #
+                    # 远程探测看不到反代后面的 PHP（无 X-Powered-By、无 PHPSESSID），
+                    # 它的"没找到"不能推翻主机侧的"找到了"。
+                    _preserve_host_side(old, rec)
                     if not diff:
                         rec["change"] = old.get("change")
                         rec["change_history"] = old.get("change_history", [])
                 else:
                     rec["first_seen"] = now
+                # 重新上线：清掉软删除标记
+                rec["alive"] = True
+                rec.pop("gone_since", None)
+                rec.pop("gone_count", None)
                 by_host[host] = rec
             _save_assets(list(by_host.values()))
 

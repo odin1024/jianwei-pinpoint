@@ -33,7 +33,12 @@ install dev:
 
 lock:
 	@echo "重新导出依赖锁文件（已剔除 cloudtest 闭包与无来源的孤儿包）"
-	$(PY) -m pip freeze | grep -v -i -E '^(paramiko|bcrypt|pynacl|cffi|cryptography|pycparser|iniconfig)==' | \
+	@# 注意：**不能**再过滤 cryptography / cffi ——
+	@# 它们是证书取证（discovery._cert_fields）的依赖，属于核心运行时。
+	@# 之前这里把两者当"cloudtest 闭包"过滤掉了，于是锁文件缺 cryptography，
+	@# 干净 venv 装完证书解析静默失效（T1 级证据拿不到，厂商判定降级）。
+	@# 现在只过滤真正的 cloudtest 专属包（paramiko 及其仅供它用的密码学栈）。
+	$(PY) -m pip freeze | grep -v -i -E '^(paramiko|bcrypt|pynacl)==' | \
 	  grep -v -i -E '^(pyyaml|jinja2|markupsafe|pygments)==' | sort > requirements.lock.txt
 	@echo "已更新 requirements.lock.txt"
 

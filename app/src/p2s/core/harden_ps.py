@@ -379,9 +379,21 @@ def _ps_quote(v: str) -> str:
 def build_pack(
     host: str, host_report: dict, target: str, actions: list[dict], ticket: str = "", token: str = ""
 ) -> dict[str, str]:
-    """生成 Windows 加固包：harden.ps1 / rollback.ps1 / diff.patch / manifest.json / README.txt。"""
+    """生成 Windows 加固包：harden.ps1 / rollback.ps1 / diff.patch / manifest.json / README.txt。
+
+    Raises:
+        ValueError: host / target / php_bin 含控制字符或超长 —— 这些值会被
+            插值进要在客户主机以管理员执行的 PowerShell 脚本，绝不能带换行。
+    """
+    # 纵深防御：入口（agent_api._safe_host_id）已校验过，这里再拦一次。
+    # Windows 版同样存在注入面（实测：换行 host 会让注释行变成可执行语句）。
+    from .hardening import _assert_safe_for_script
+
+    _assert_safe_for_script(str(host), "host")
+    _assert_safe_for_script(str(target), "target")
     before_sha = str(host_report.get("ini_sha256") or "")
     php_bin = str(host_report.get("php_bin") or "php.exe")
+    _assert_safe_for_script(php_bin, "php_bin")
     ts = _now()
     is_cli = "$true" if "\\cli\\" in str(target).lower() else "$false"
     plan_hash = plan_fingerprint(host, target, actions)

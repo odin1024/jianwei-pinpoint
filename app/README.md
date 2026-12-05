@@ -143,7 +143,7 @@ python -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install -e ".[all]"
 
-# 4) 验证：58 个用例文件 + 静态检查
+# 4) 验证：68 个用例文件 + 静态检查
 python -m pytest
 python -m ruff check src tests scripts
 python -m p2s.cli rules
@@ -252,7 +252,7 @@ python -m p2s.cli discover --host 192.168.1.229 --report reports\
 | Apache + mod_proxy_fcgi | `Server: Apache` + FPM 错误页 | ✅ | ✅ | ✅ |
 | Microsoft IIS + php-cgi | `Server: Microsoft-IIS` | ✅ | ✅ | ✅ |
 | LiteSpeed / OpenLiteSpeed | `Server: LiteSpeed` | ✅ | ✅ | ✅ |
-| FrankenPHP | `Server: FrankenPHP` / Caddy | ✅ | ✅ | ✅ |
+| FrankenPHP / Caddy | `Server: Caddy`（**仅指纹，无 SAPI 识别**） | ✅ | ⚠️ 归为 `fpm` | ⚠️ 同 L2 |
 | OpenResty | `Server: openresty` | ✅ | ✅ | ✅ |
 | Docker / K8s 容器 | 主机侧枚举镜像与进程 | ✅ | ✅ | ✅ |
 | 嵌入式设备（路由器/防火墙/存储/摄像头/工控） | HTTP 指纹 | ✅ | ✅ | ⚠️ 依赖厂商补丁 |
@@ -288,7 +288,7 @@ jianwei-pinpoint/app/
 │   │   ├── asset_store.py     #   资产台账（SQLite，自动从旧 JSON 迁移）
 │   │   └── ui_pages/          #   16 个页面的前端逻辑（无框架、零外部依赖）
 │   └── agent/                 # 主机侧只读 Agent
-├── tests/                     # 58 个用例文件
+├── tests/                     # 68 个用例文件
 ├── scripts/                   # 门禁与工具脚本
 │   ├── check_payload_literals.py  # 载荷字面量守护
 │   ├── check_visual.py            # 视觉规范门禁

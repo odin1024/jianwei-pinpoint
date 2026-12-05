@@ -312,7 +312,17 @@ def cmd_serve(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     print("按 Ctrl+C 退出", file=sys.stderr)
-    uvicorn.run(app, host=args.host, port=port, log_level="info")
+    # proxy_headers=False 必须显式关掉（uvicorn 默认 True）。
+    #
+    # uvicorn 默认信任 127.0.0.1 / ::1 发来的 X-Forwarded-For 并用它**改写**
+    # request.client.host。而本控制台默认只绑回环 → 所有请求的对端都是
+    # 127.0.0.1 → 攻击者只要每次换一个 X-Forwarded-For，就能让登录限流
+    # 的每个桶都是全新的，8 次/300s 的阈值形同虚设。
+    # 实测：不带 header 时第 9 次就 429；带 header 时 30 次全是 401。
+    #
+    # 如果确实部署在反向代理后面且需要真实客户端 IP，应显式配置
+    # forwarded_allow_ips=<反代 IP>，而不是让它默认信任回环。
+    uvicorn.run(app, host=args.host, port=port, log_level="info", proxy_headers=False)
     return 0
 
 

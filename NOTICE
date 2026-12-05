@@ -8,12 +8,15 @@ Copyright 2026 见微 Pinpoint contributors
 =========================================================================
 
   httpx                  BSD-3-Clause
+  cryptography           Apache-2.0 OR BSD-3-Clause   （证书取证，T1 级证据）
+  cffi                   MIT                          （cryptography 的依赖）
   fastapi                MIT
   starlette               BSD-3-Clause
   uvicorn                BSD-3-Clause
   pydantic / pydantic-core  MIT
   python-multipart       Apache-2.0
   pytest                 MIT
+  pytest-timeout         MIT
   ruff                   MIT
   websocket-client       Apache-2.0
 

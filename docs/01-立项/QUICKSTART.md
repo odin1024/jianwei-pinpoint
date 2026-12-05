@@ -1,5 +1,19 @@
 # P2S-Guard 快速上手
 
+> ## ⚠️ 历史快照（M1 原型，已失效）
+>
+> **整篇文档描述的命令在当前仓库里都不存在** —— `run_demo.py`、`p2s scan` /
+> `p2s hunt` 子命令、`--i-have-authorization` / `--ticket` / `--allow-intrusive`
+> 参数、`p2s/` + `detectors/` + `lab/` 目录树，都是 2026-10-28 立项时的
+> M1 原型形态，**已全部合并进 `app/src/p2s/` 并重构**。
+>
+> 当前产品的真实用法见 [项目主页 README](../../README.md)（CLI 子命令是
+> `discover / assets / probe / logs / host / ioc / rules / serve / prune / agent`）。
+>
+> 保留本文只为说明立项时的设计意图，**不要照着操作**。
+
+---
+
 零第三方依赖，只用 Python 标准库。Python 3.10+ 即可运行（开发环境为 3.13）。
 
 ---
@@ -7,6 +21,7 @@
 ## 一、30 秒看到效果
 
 ```bash
+# 【历史命令，已失效】
 cd "F:/自媒体/AI编程/PHP2Shell漏洞检测工具"
 python run_demo.py
 ```

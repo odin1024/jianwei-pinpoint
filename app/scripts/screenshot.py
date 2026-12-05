@@ -74,7 +74,42 @@ class CDP:
 
     def eval(self, expr):
         r = self.send("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        # 必须检查 exceptionDetails：JS 抛异常时 result.value 是 None，
+        # 调用方随后 json.loads(None) 会崩，报错信息与真实原因无关。
+        # （多个门禁脚本都踩过这个坑 —— 只有 check_responsive 检查了。）
+        details = r.get("exceptionDetails")
+        if details:
+            exc = details.get("exception") or {}
+            desc = exc.get("description") or details.get("text") or "未知 JS 异常"
+            raise RuntimeError(f"JS 执行异常：{desc[:300]}")
         return r.get("result", {}).get("value")
+
+    def press_key(self, key: str = "Tab", shift: bool = False) -> None:
+        """派发**真实**按键事件（CDP Input.dispatchKeyEvent）。
+
+        为什么不能用合成 KeyboardEvent
+        ------------------------------
+        浏览器只对**可信（trusted）事件**执行默认动作。合成的
+        `new KeyboardEvent('keydown', {key:'Tab'})` **不会移动焦点** ——
+        所以任何"按 Tab 看焦点是否逃出弹窗"的探针，用合成事件都恒为"没逃出"，
+        哪怕焦点陷阱被整个删掉也测不出来（实测踩过：M3 曾是假门禁）。
+
+        `Input.dispatchKeyEvent` 走的是浏览器输入管线，等价于真实按键。
+        """
+        code = 9 if key == "Tab" else 0
+        vk = 9 if key == "Tab" else 0
+        modifiers = 8 if shift else 0  # 8 = Shift
+        for typ in ("keyDown", "keyUp"):
+            self.send(
+                "Input.dispatchKeyEvent",
+                type=typ,
+                key=key,
+                code=key,
+                windowsVirtualKeyCode=vk,
+                nativeVirtualKeyCode=code,
+                modifiers=modifiers,
+                text="\t" if (key == "Tab" and typ == "keyDown" and not shift) else "",
+            )
 
     def wait_for(self, expr: str, timeout: float = 20.0, interval: float = 0.4) -> bool:
         """等某个 JS 条件成立，返回是否等到。

@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-1.7.4-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.8.0-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
 [![Release](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml/badge.svg)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml)
 
 [下载最新版](https://github.com/odin1024/jianwei-pinpoint/releases/latest) ·
@@ -234,9 +234,14 @@ p2s prune                                              # 清理历史（默认�
 | 维度 | 范围 |
 |---|---|
 | PHP 分支 | 8.2 · 8.3 · 8.4 · 8.5（含各发行版向后移植版本） |
-| SAPI | `fpm-fcgi` · `apache2handler` · `cli-server` · `cli` · LiteSpeed · FrankenPHP |
+| SAPI | `fpm-fcgi` · `apache2handler` · `cli-server` · `cli` · LiteSpeed（**FrankenPHP 未单独识别**，见下） |
 | 运行形态 | 裸机 / 虚拟机 / Docker / Kubernetes |
 | 检测端系统 | Linux · Windows（含 IIS / Windows 权限加固规则）· macOS |
+
+> **FrankenPHP / Caddy**：只做了 `Server` 头指纹（`signatures.py` 里一条 Caddy 签名），
+> **没有 SAPI 识别** —— `_detect_sapi` 只认 LiteSpeed / Apache / IIS，其余按端口兜底成 `fpm`。
+> 所以 FrankenPHP 站点会被归到 `fpm-fcgi`，风险评估偏保守（不会漏报，但 SAPI 标签不准）。
+> 这是已知限制，不是"已支持"。
 
 细节见 [平台适配](app/docs/PLATFORMS.md)、[架构说明](app/docs/ARCHITECTURE.md)。
 
@@ -300,7 +305,7 @@ jianwei-pinpoint/
 │   │   │   └── report.py          #   JSON / Markdown / HTML 报告
 │   │   ├── console/               # Web 控制台（FastAPI + 16 个页面）
 │   │   └── agent/                 # 主机侧只读 Agent
-│   ├── tests/                     # 58 个用例文件
+│   ├── tests/                     # 68 个用例文件
 │   ├── scripts/                   # 门禁与工具脚本
 │   └── docs/                      # 部署 / 检测 / 架构 / 平台
 ├── docs/                          # 基准集、设计文档、截图
@@ -315,7 +320,7 @@ jianwei-pinpoint/
 
 | 门禁 | 覆盖什么 |
 |---|---|
-| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（58 个用例文件） |
+| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（68 个用例文件） |
 | **载荷字面量守护** | 源码与文档中不得出现完整 PHP 载荷 —— 否则工具自身会被客户杀毒拦截 |
 | **文档数字漂移** | 用例文件数、版本号、规则条数、版本徽章必须与代码一致 |
 | **响应式门禁** | 6 个视口 × 16 个页面 + 登录页；查横向溢出、内容裁切、矮视口下弹窗按钮可达性 |

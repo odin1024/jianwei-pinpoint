@@ -11,7 +11,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: p2s-console:1.6.8
+      # 版本从环境变量注入（Makefile / CI 会设 P2S_VERSION），
+      # 不写死 —— 写死会漂移（之前是 1.6.8，而包版本早已到 1.7.x，
+      # 镜像标签长期挂旧版本号，运维按标签判断版本会被误导）。
+      args:
+        P2S_VERSION: ${P2S_VERSION:-dev}
+    image: p2s-console:${P2S_VERSION:-dev}
     container_name: p2s-console
     restart: unless-stopped
     ports:

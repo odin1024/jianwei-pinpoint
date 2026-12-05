@@ -19,6 +19,7 @@ import hashlib
 import re
 import socket
 import ssl
+import sys
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -34,6 +35,9 @@ from .oui import vendor_for_ip
 from .signatures import BRAND_KEYWORDS
 from .versions import Status, Verdict, parse_version
 from .versions import classify as classify_version
+
+#: 缺 cryptography 的告警只打一次（每个进程一次），避免刷屏。
+_CRYPTO_WARNED = False
 
 #: 抓取响应体时的读取上限（字节）。
 #: 被扫目标可能已被攻陷，对任何请求都返回超大 body；不限上限就等于
@@ -652,6 +656,21 @@ def _tls_info(host: str, port: int, timeout: float = 8.0) -> dict:
             out["expired"] = c.not_valid_after_utc < datetime.now(c.not_valid_after_utc.tzinfo)
         except Exception:
             pass
+    except ImportError:
+        # 缺 cryptography：**必须明确告警**，不能静默降级。
+        #
+        # 证书字段是 T1 级证据（README 明确写了"TLS 证书 CN/O"），
+        # 静默失败会让设备识别悄悄降到 T2/T3，而用户以为拿到的是 T1。
+        # 这类"看起来正常、实际能力缺失"的失败最难发现 —— 所以只告警一次。
+        global _CRYPTO_WARNED
+        if not _CRYPTO_WARNED:
+            _CRYPTO_WARNED = True
+            print(
+                "[p2s] 警告：缺少 cryptography 库，TLS 证书取证不可用"
+                "（T1 级证据「证书 CN/O」拿不到，厂商判定会降级）。\n"
+                "       安装：pip install cryptography",
+                file=sys.stderr,
+            )
     except Exception:
         pass
     return out

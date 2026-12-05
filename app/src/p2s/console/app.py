@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 import uuid
 from datetime import datetime
@@ -33,19 +34,82 @@ app = FastAPI(
 )
 
 #: 请求体上限（字节）。
-#: Starlette 的 RequestBodyLimitMiddleware **只在配置了限额时才生效**
-#: （不配就是不限）。不设限时，接受任意 JSON dict 的接口
-#: （/api/agent/import、/api/assets/restore、/api/schedules）可以把
-#: 超大 JSON 灌进内存 —— 内存 DoS。
-#: 4 MB 足以覆盖正常用法（日志上传走 multipart 流式路径，有独立上限）。
+#: 请求体上限（字节）。
+#:
+#: 为什么需要按路径区分
+#: --------------------
+#: 原来只有一个全局 4 MB（Starlette 的 `RequestBodyLimitMiddleware`），
+#: 但它对**所有**请求生效 —— 包括 `/api/scan/logs/upload`。
+#: 于是 `MAX_UPLOAD_BYTES`(100MB) / `MAX_LOG_BYTES`(256MB) 成了**死代码**：
+#: 永远到不了那两道判断，而部署文档还在教客户把 nginx 配成 120m，
+#: UI 也提示"单文件建议 ≤ 100MB"。客户按文档配完，>4MB 的日志照样 413。
+#: （文档教你配置却依然不可用 —— 审计 P0-1。）
+#:
+#: 现在分两档：
+#:   · 默认 4 MB —— 覆盖所有 JSON 接口，防止超大 dict 灌进内存（内存 DoS）；
+#:   · 日志上传 100 MB —— 真实访问日志常有几十 MB，4 MB 不够用。
+#:     上传走 multipart，服务端按 chunk 累积后处理，不会一次性把整个
+#:     body 读成 JSON dict（那才是内存放大的来源）。
 MAX_REQUEST_BODY = 4 * 1024 * 1024
+MAX_UPLOAD_BODY = 100 * 1024 * 1024
+
+#: 走大额上限的路径（精确匹配 + 前缀）
+_UPLOAD_PATHS = ("/api/scan/logs/upload",)
+
+
+def _body_limit_for(path: str) -> int:
+    """按路径给出请求体上限。"""
+    if path in _UPLOAD_PATHS:
+        return MAX_UPLOAD_BODY
+    return MAX_REQUEST_BODY
+
+
+class _PathAwareBodyLimit:
+    """按路径区分上限的请求体限流中间件。
+
+    Starlette 自带的 `RequestBodyLimitMiddleware` 只接受一个全局值，
+    而日志上传需要比 JSON 接口大得多的额度。
+
+    实现方式：**复用 Starlette 的 responder**，只在 scope 里写入本请求的额度。
+    `RequestBodyLimitResponder.__call__` 会把 `self.max_body_size` 写进
+    `scope[MAX_BODY_SIZE_SCOPE_KEY]`，所以我们只要**先**把额度放进去，
+    再委托给它 —— 它会覆盖成同一个值。
+
+    不要自己 new 一个 responder 实例传进去：ASGI 中间件是工厂，
+    每次请求要新实例；而且它的 `__call__` 已经处理了"嵌套 responder"的情况。
+    """
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        limit = _body_limit_for(scope.get("path", ""))
+        scope[_BODY_LIMIT_SCOPE_KEY] = limit
+        inner = _StarletteBodyLimit(self.app, max_body_size=limit)
+        await inner(scope, receive, send)
+
 
 try:
-    from starlette.middleware.body_limit import RequestBodyLimitMiddleware
+    from starlette.middleware.body_limit import (
+        MAX_BODY_SIZE_SCOPE_KEY as _BODY_LIMIT_SCOPE_KEY,
+    )
+    from starlette.middleware.body_limit import (
+        RequestBodyLimitMiddleware as _StarletteBodyLimit,
+    )
 
-    app.add_middleware(RequestBodyLimitMiddleware, max_body_size=MAX_REQUEST_BODY)
+    app.add_middleware(_PathAwareBodyLimit)
 except ImportError:  # pragma: no cover —— 旧版 Starlette 没有该中间件
-    pass
+    # 不能静默失效：缺了中间件就等于没有请求体上限，JSON 接口可被内存 DoS。
+    # 所以明确告警（而不是 pass 掉让人以为有保护）。
+    print(
+        "[p2s] 警告：当前 Starlette 版本没有 body_limit 中间件，"
+        "请求体上限**未生效** —— 接受大 JSON 的接口可能被内存 DoS。\n"
+        "       升级 starlette 或自行实现限流后再对外提供服务。",
+        file=sys.stderr,
+    )
 
 # 共享底座（路径/存储/鉴权/任务/CSV）已拆到 deps.py
 from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩盖未定义名
@@ -205,7 +269,18 @@ def api_about() -> dict:
 
 @app.post("/api/login")
 def api_login(body: LoginIn, request: Request) -> Response:
-    ip = request.client.host if request.client else ""
+    # 限流键用**原始套接字对端**，不用 request.client.host。
+    #
+    # 区别：request.client.host 可能被 uvicorn 的 ProxyHeadersMiddleware 按
+    # X-Forwarded-For 改写（我们已在 cli.py / __main__.py 关掉 proxy_headers，
+    # 但这里不能依赖"调用方记得关"）。request.scope["client"] 是 ASGI 原始值，
+    # 不受任何中间件影响。
+    #
+    # 实测：不带 header 时第 9 次 429；带 X-Forwarded-For 时 30 次全是 401
+    # —— 限流被完全绕过。配合 deps._rate_limit_key 的 IP 校验（非 IP 归入
+    # 共享桶），彻底堵死"换 header 换桶"。
+    raw_client = request.scope.get("client")
+    ip = raw_client[0] if (isinstance(raw_client, (tuple, list)) and raw_client) else ""
     if _login_blocked(ip):
         raise HTTPException(status_code=429, detail="尝试过于频繁，请稍后再试")
     if not _credentials_ok(body.username, body.password):

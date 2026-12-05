@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import uuid
 from datetime import datetime
 
@@ -32,6 +33,63 @@ router = APIRouter()
 
 #: 期望值统一来自 core.settings（上游是规则库 rulebook），不再在 Agent 侧另写一份。
 _EXPECTED_SETTINGS = settings.EXPECTED_SETTINGS
+
+#: 主机标识白名单：字母数字 + 少量分隔符，长度 ≤255。
+#:
+#: 必须**不含换行与控制字符** —— host 会被裸插值进加固包的 shell 脚本注释行，
+#: 换行会让注入内容变成可执行语句（实测已复现 root RCE）。
+_HOST_ID_RE = re.compile(r"^[A-Za-z0-9._:\-\[\]/\\@]{1,255}$")
+
+#: 允许的主机标识最大长度（同时也是文件系统路径安全边界）
+_MAX_HOST_ID = 255
+
+#: findings.severity 的合法取值 —— 白名单外一律回落 medium。
+#: 这个字段会进 HTML 报告的 badge()，必须可控。
+_VALID_SEVERITIES = frozenset({"critical", "high", "medium", "low", "info"})
+
+
+def _clean_text(value: object, limit: int = 255) -> str:
+    """把上报里的自由文本收口：转字符串、去控制字符、截断。
+
+    用于 kind / detail / path 这类会进报告正文的字段。
+    控制字符（含换行）全部去掉 —— 报告是 HTML，换行既没意义又是注入面。
+    """
+    if value is None:
+        return ""
+    s = str(value)
+    s = "".join(ch for ch in s if ord(ch) >= 0x20 and ord(ch) != 0x7F)
+    return s[:limit]
+
+
+def _safe_host_id(value: str, field: str) -> str:
+    """校验主机标识（IP / hostname），不合法直接 400 拒绝。
+
+    这是**入口收口**：host 会流到加固包生成（shell 脚本插值）、HTML 报告、
+    台账主键等多处。在入口拦住一处，顶得上在每个下游各写一遍校验。
+
+    规则：
+    · 空值放行（上游本来就会 fallback 到 source_ip / 其它键）；
+    · 含控制字符（`\\n` `\\r` `\\x00` 等）**直接拒绝**，不做清洗 ——
+      清洗会让人以为"输入被处理过了"，而实际语义已经改变；
+    · 超长拒绝；
+    · 只允许白名单字符。
+    """
+    if not value:
+        return ""
+    # 先查控制字符（比正则更直白，错误信息更准）
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{field} 含控制字符（如换行），拒绝：主机标识必须是单行普通字符串",
+        )
+    if len(value) > _MAX_HOST_ID:
+        raise HTTPException(status_code=400, detail=f"{field} 超过 {_MAX_HOST_ID} 字符上限")
+    if not _HOST_ID_RE.match(value):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{field} 含不允许的字符（只接受字母数字与 . _ : - [ ] / \\ @）",
+        )
+    return value
 
 
 def _setting_ok(name: str, actual: str) -> bool:
@@ -82,11 +140,53 @@ def _normalize_host_report(rep: dict) -> dict:
                 i["reason"] = merged.reason
                 i["patch_flag_detected"] = flag
 
-        # 包 changelog 命中 = 发行版已回移补丁，比版本号更可信
-        if changelog_hit:
-            i["needs_action"] = False
-            i["verdict_status"] = "patched"
-            i["reason"] = f"包 changelog 命中 CVE（{changelog_hit}），判定已回移补丁"
+        # 包 changelog 命中 = 发行版已回移补丁，比版本号更可信。
+        #
+        # 但**必须逐安装点归属**，且不能压过补丁标志的硬证据。
+        #
+        # 原来这里写的是 `if changelog_hit:` —— 用**主机级**信号无条件覆盖
+        # **每一个**安装点，而且执行在补丁标志之后。后果（实测确认）：
+        # 一台同时装了「发行版 php（changelog 命中）」与「源码编译 php 8.2.34
+        # （patch_flag 明确为 false）」的机器，两个安装点都被判 patched，
+        # 整台资产 exposure=patched、risk=low —— 真 vulnerable 被漏报。
+        #
+        # 正确口径：
+        #   1. 优先用**本安装点**自己的 changelog_hit（hostcheck 已逐点记录）；
+        #   2. 主机级信号只在"本安装点无自己的记录"时作为兜底；
+        #   3. 与 patch_flag 冲突（标志说不存在、changelog 说已修）时
+        #      **降级为 unknown**，交人工确认 —— 绝不判 patched。
+        #      这与 versions.apply_patch_flag 的既有纪律一致。
+        own_hit = i.get("changelog_hit")
+        if own_hit is None:
+            own_hit = bool(changelog_hit) if len(installs) == 1 else False
+        patch_flag_seen = i.get("patch_flag_detected")
+
+        if own_hit:
+            if patch_flag_seen is False:
+                # 硬证据说"补丁标志不存在" vs changelog 说"已回移" —— 矛盾。
+                # 判 unknown 让人工核对，绝不能判 patched（那是漏报方向）。
+                i["verdict_status"] = "unknown"
+                i["needs_action"] = False
+                i["reason"] = (
+                    "包 changelog 命中 CVE，但运行时补丁标志显示不存在 —— "
+                    "两条证据矛盾，需人工确认该安装点是否真的含修复"
+                )
+                i["conflict"] = "changelog_vs_patch_flag"
+            else:
+                i["needs_action"] = False
+                i["verdict_status"] = "patched"
+                i["reason"] = f"包 changelog 命中 CVE（{changelog_hit or '本安装点'}），判定已回移补丁"
+        elif changelog_hit and len(installs) > 1:
+            # 多安装点 + 只有主机级信号：无法归属到具体安装点。
+            # 不能判 patched（可能漏报），标出来让复核。
+            i["changelog_unattributed"] = True
+            if i.get("verdict_status") == "patched":
+                # 版本号恰好显示已修复，但主机级 changelog 无法证明是它 —— 降级
+                i["verdict_status"] = "unknown"
+                i["reason"] = (
+                    "主机级 changelog 命中 CVE，但无法归属到本安装点"
+                    f"（共 {len(installs)} 个安装点），需人工确认"
+                )
 
     settings = rep.get("settings") or []
     # fatal_error_backtraces 只有 PHP 8.5+ 才有；8.3/8.4 上取不到值是正常的，不能报红
@@ -171,6 +271,32 @@ def _remediation(rep: dict, exposure: str) -> list[str]:
     return out
 
 
+def _collection_incomplete(rep: dict) -> str:
+    """判断采集是否**未完成**，返回原因（完成则返回空串）。
+
+    为什么必须区分「确认没有 PHP」与「没找到 PHP」
+    ------------------------------------------
+    原来 `installs` 为空就直接判 `not_php` + `risk=low`。但 `installs` 为空
+    有两种截然不同的原因：
+      · **确认没有 PHP** —— 采集完整跑完，确实没装；
+      · **没找到 PHP** —— 采集没跑完 / 跑错了地方：
+        Agent 脚本在 cron/systemd 下 PATH 极简，`command -v php` 找不到；
+        PHP 装在非标准路径；容器清点因总预算被跳过；权限不足读不到……
+
+    后者判 `low` 意味着**检测失败被渲染成"低风险"**，客户以为这台机器安全。
+    这直接违反产品的核心原则：**所有失败降级为 unknown，永不降级为 safe**。
+
+    `errors` 字段一直在采集（hostcheck 往里写"已跳过：本次取证已达 N 秒总预算"
+    等），但之前**只被存进 host_report、从不参与判定**。
+    """
+    errors = rep.get("errors") or []
+    if not errors:
+        return ""
+    # 取出最关键的错误说明（第一条通常是最早失败的那步）
+    first = str(errors[0] or "").strip()
+    return first[:200] or "采集过程报告了错误"
+
+
 def _verdict_from_host_report(rep: dict) -> tuple[str, str, bool]:
     """把主机侧报告折算成台账口径的 exposure。
 
@@ -180,7 +306,16 @@ def _verdict_from_host_report(rep: dict) -> tuple[str, str, bool]:
     """
     installs = rep.get("installs") or []
     if not installs:
-        return "not_php", "主机侧未发现 PHP 安装点", False
+        # 采集未完成 → 不能判 not_php（那等于把"没找到"说成"确认没有"）
+        incomplete = _collection_incomplete(rep)
+        if incomplete:
+            return (
+                "unknown",
+                f"主机侧采集未完成，无法确认是否有 PHP：{incomplete}。"
+                f"请在目标主机上以完整 PATH 重跑采集，或人工核对安装点",
+                False,
+            )
+        return "not_php", "主机侧未发现 PHP 安装点（采集完整）", False
 
     bad = [i for i in installs if i.get("needs_action")]
     if bad:
@@ -189,6 +324,14 @@ def _verdict_from_host_report(rep: dict) -> tuple[str, str, bool]:
 
     patched = [i for i in installs if i.get("verdict_status") == "patched"]
     if patched and len(patched) == len(installs):
+        # 全部判 patched，但采集不完整时这个结论也不可靠
+        incomplete = _collection_incomplete(rep)
+        if incomplete:
+            return (
+                "unknown",
+                f"已见的安装点均达基线，但采集未完成（{incomplete}），无法排除遗漏的安装点 —— 需人工复核",
+                True,
+            )
         vers = "、".join(sorted({str(i.get("version") or "?") for i in installs}))
         return "patched", f"主机侧确认已修复：全部 PHP 安装点（{vers}）已达修复基线", True
 
@@ -207,6 +350,9 @@ def _ingest_host_report(rep: dict, host: str, *, source: str = "agent") -> dict:
     now = datetime.now().isoformat(timespec="seconds")
 
     installs = rep.get("installs") or []
+    # risk 映射：unknown 必须给 medium（不能给 low）。
+    # 原来 `low if exposure in ("patched","not_php")` 把 unknown 落到 medium 是对的，
+    # 但 not_php 那个分支现在只在"采集完整"时才会走到。
     risk = (
         "critical" if exposure == "exposed" else ("low" if exposure in ("patched", "not_php") else "medium")
     )
@@ -296,17 +442,26 @@ def _ingest_host_report(rep: dict, host: str, *, source: str = "agent") -> dict:
     if diff:
         res.changes = [{"host": host, "at": now, **diff}]
     for a in rep.get("artifacts", []):
+        # severity / kind / detail 都来自上报（攻击者可控），必须收口：
+        #   · severity 会进 HTML 报告的 badge() —— 白名单外一律回落 medium；
+        #   · kind / detail 会进报告正文 —— 截断 + 去控制字符，避免注入与超长。
+        # （实测：severity='<img src=x onerror=...>' 曾能形成存储型 XSS。）
+        sev = str(a.get("severity") or "medium").strip().lower()
+        if sev not in _VALID_SEVERITIES:
+            sev = "medium"
+        kind = _clean_text(a.get("kind"), 64) or "unknown"
+        detail = _clean_text(a.get("detail"), 500)
         res.findings.append(
             {
                 "rule_id": "P2S-HOST-001",
-                "rule_name": f"主机侧痕迹: {a.get('kind')}",
-                "severity": a.get("severity", "medium"),
+                "rule_name": f"主机侧痕迹: {kind}",
+                "severity": sev,
                 "dimension": "host",
                 "cves": list(("CVE-2026-109618", "CVE-2026-109619")),
                 "ts": rep.get("checked_at"),
                 "ip": host,
-                "uri": a.get("path"),
-                "evidence": a.get("detail"),
+                "uri": _clean_text(a.get("path"), 255),
+                "evidence": detail,
             }
         )
     _persist(res)
@@ -396,6 +551,18 @@ async def api_agent_report(request: Request) -> dict:
         client_ip = ""
     _ip = str(data.get("ip") or "").strip()
     _name = str(data.get("hostname") or raw.get("hostname") or "").strip()
+    # 入口收口：主机标识必须通过白名单（**这是最关键的一道防线**）。
+    #
+    # 为什么在入口拦而不是在加固包生成时拦：
+    #   host 会一路流到 hardening.build_pack()，被**裸插值**进 shell 脚本的注释行
+    #   （`# 主机: {host}`）。含换行的 host 会让注入内容变成独立的可执行行，
+    #   且位于 `set -eu` 之前 —— 运维按包内 README 执行 `sudo sh harden.sh`
+    #   就是 root RCE。实测已复现。
+    #
+    #   在入口拦能同时挡住：加固包注入、HTML 报告 XSS、台账里出现脏数据、
+    #   以及任何未来新增的、把 host 当普通字符串拼接的代码路径。
+    _ip = _safe_host_id(_ip, "ip")
+    _name = _safe_host_id(_name, "hostname")
     # 只有**看起来是 IP** 的来源地址才能当资产主键；否则退回 hostname，
     # 避免把测试客户端名（如 "testclient"）或代理名写进台账。
     import ipaddress as _ipmod

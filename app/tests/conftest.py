@@ -36,3 +36,24 @@ def auth_client(client):
     r = client.post("/api/login", json={"password": "test-pass"})
     assert r.status_code == 200, r.text
     return client
+
+
+@pytest.fixture
+def anon_client():
+    """**真正未登录**的客户端（独立实例，不带任何会话 Cookie）。
+
+    为什么需要单独的 fixture
+    ------------------------
+    `auth_client` 复用了 `client` 这个 session 级实例并给它登录了 —— 所以
+    拿到 `client` 的测试**其实也是已登录状态**。用它断言"未登录应 401"
+    会永远失败（实测踩过：`/api/hardening/pack` 未登录测试拿到 200，
+    看着像鉴权漏了，实际是测试自己带着会话）。
+
+    鉴权断言必须用独立实例，且不登录。
+    """
+    from fastapi.testclient import TestClient
+
+    from p2s.console.app import app
+
+    with TestClient(app, follow_redirects=False) as c:
+        yield c

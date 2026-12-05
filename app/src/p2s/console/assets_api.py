@@ -99,7 +99,25 @@ def api_rescan(body: dict) -> dict:
                 rec["id"] = a.get("id", rec["id"])
                 rec["group"] = a.get("group", rec["group"])
                 rec["owner"] = a.get("owner", rec["owner"])
-                out.append(rec)
+                # 主机侧结论与处置状态必须保留（与 _run_discover 同一口径）。
+                #
+                # 原来这里**只保留 3 个字段**，且：
+                #   · 不检查 alive —— 主机离线也会直接覆盖，把已确认 exposed
+                #     的资产改成 not_php/low（漏报）；
+                #   · note 取 body.get("note","") —— 前端不传就**清空用户备注**；
+                #   · host_report / remediation_status 等全部丢失。
+                from .scan_api import _preserve_host_side
+
+                _preserve_host_side(a, rec)
+                if not body.get("note"):
+                    # 前端没传 note 时保留原有备注（不能静默清空用户填的内容）
+                    rec["note"] = a.get("note", "")
+                # 离线不得覆盖既有结论：探测失败时保留原记录
+                if not rec.get("alive"):
+                    out.append({**a, "last_checked": rec.get("last_checked") or a.get("last_checked")})
+                else:
+                    rec["alive"] = True
+                    out.append(rec)
                 replaced = True
             else:
                 out.append(a)

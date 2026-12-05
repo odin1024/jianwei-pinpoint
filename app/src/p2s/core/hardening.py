@@ -141,6 +141,24 @@ def plan_fingerprint(host: str, target: str, actions: list[dict]) -> str:
     return sha256_text(f"{host}|{target}|{pairs}")
 
 
+def _assert_safe_for_script(value: str, what: str) -> None:
+    """加固包里要插值进 shell/PowerShell 脚本的值，必须是单行普通字符串。
+
+    纵深防御：入口（agent_api._safe_host_id）已经拦过一道，这里再拦一次 ——
+    `build_pack` 是**生成要在客户生产主机以 root 执行的脚本**，多一道校验
+    不亏。历史上就因为裸插值 `{{host}}` 出现过可执行注入（实测已复现）：
+    含换行的 host 会让注入内容变成独立语句，且位于 `set -eu` 之前。
+
+    这里**拒绝**而不是清洗：清洗会让人误以为输入被安全处理了。
+    """
+    if not value:
+        return
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        raise ValueError(f"{what} 含控制字符（如换行），不能写入加固脚本：{value[:60]!r}")
+    if len(value) > 255:
+        raise ValueError(f"{what} 超过 255 字符上限，不能写入加固脚本")
+
+
 def build_pack(
     host: str,
     host_report: dict,
@@ -150,9 +168,18 @@ def build_pack(
     token: str = "",
     auto_reload: bool = False,
 ) -> dict[str, str]:
-    """生成加固包：harden.sh / rollback.sh / diff.patch / manifest.json / README.txt。"""
+    """生成加固包：harden.sh / rollback.sh / diff.patch / manifest.json / README.txt。
+
+    Raises:
+        ValueError: host / target / php_bin 含控制字符或超长 —— 这些值会被
+            插值进要以 root 执行的脚本，绝不能带换行。
+    """
+    # 纵深防御：入口已校验过，这里再拦一次（见 _assert_safe_for_script 的说明）
+    _assert_safe_for_script(str(host), "host")
+    _assert_safe_for_script(str(target), "target")
     before_sha = str(host_report.get("ini_sha256") or "")
     php_bin = str(host_report.get("php_bin") or "php")
+    _assert_safe_for_script(php_bin, "php_bin")
     ts = _now()
     _is_cli = "1" if "/cli/" in str(target) else "0"
     keys = " ".join(str(a["key"]) for a in actions)
