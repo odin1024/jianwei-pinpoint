@@ -493,6 +493,24 @@ def main() -> int:
         (data / "scans" / f"{rep['scan_id']}.json").write_text(
             json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8"
         )
+        # 同步生成 .md / .html —— 否则「报告中心」的 HTML / MD 下载按钮会 404。
+        #
+        # 之前只写 .json，于是演示数据下点「HTML」必然 404（实测确认）。
+        # 而 README 的截图正是用这套数据拍的 —— 演示数据必须能走完
+        # 客户实际会走的那条路，否则演示就是假的。
+        try:
+            import dataclasses
+
+            from p2s.core import report as R
+
+            # JSON 里含 ScanResult 的**属性**（risk / severity_counts），
+            # 它们不是构造参数 —— 只传真正的字段。
+            field_names = {f.name for f in dataclasses.fields(R.ScanResult)}
+            res = R.ScanResult(**{k: v for k, v in rep.items() if k in field_names})
+            R.to_markdown(res, data / "scans" / f"{rep['scan_id']}.md")
+            R.to_html(res, data / "scans" / f"{rep['scan_id']}.html")
+        except Exception as exc:  # noqa: BLE001 —— 报告生成失败不该让整个 seed 挂掉
+            print(f"  [WARN] {rep['scan_id']} 的 md/html 生成失败：{exc}")
 
     exp: dict[str, int] = {}
     for a in assets:

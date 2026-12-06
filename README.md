@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-1.8.0-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.8.1-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
 [![Release](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml/badge.svg)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml)
 
 [下载最新版](https://github.com/odin1024/jianwei-pinpoint/releases/latest) ·

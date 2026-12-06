@@ -203,7 +203,27 @@ LOGIN_MAX_FAILURES = 8  # 窗口内的失败次数上限
 LOGIN_WINDOW = 300.0  # 计数窗口（秒）
 LOGIN_BACKOFF_BASE = 1.0  # 退避基数（秒），按失败次数递增
 
+#: 全局限额（不区分来源）。
+#:
+#: 为什么必须有全局桶
+#: ------------------
+#: 按 IP 分桶的前提是"能拿到可信的来源 IP"。但在 ASGI 里这个前提**不成立**：
+#: uvicorn 的 `ProxyHeadersMiddleware` 会**直接改写 `scope["client"]`**
+#: （`scope["client"] = (host, port)`），而它在 uvicorn CLI 模式下默认开启。
+#: 应用自己的中间件永远跑在它**之后**，拿不到改写前的值。
+#:
+#: 实测踩过：只改 `uvicorn.run(..., proxy_headers=False)` 时，用
+#: `python -m uvicorn app:app` 启动（CLI 默认开着）限流被完全绕过 ——
+#: 换 XFF 连错 12 次全是 401。
+#:
+#: 所以加一层**与来源无关**的全局限额：无论攻击者怎么伪造转发头，
+#: 整个控制台每 5 分钟最多允许这么多次失败尝试。分桶限额仍然保留
+#: （正常多用户场景下更精确），但它不再是唯一防线。
+GLOBAL_MAX_FAILURES = 40  # 全局窗口内失败上限
+GLOBAL_WINDOW = 300.0  # 全局计数窗口（秒）
+
 _login_failures: dict[str, list[float]] = {}
+_login_global: list[float] = []
 _login_lock = threading.Lock()
 
 
@@ -242,6 +262,9 @@ def _prune_login_failures(now: float) -> None:
             _login_failures[ip] = kept
         else:
             _login_failures.pop(ip, None)
+    # 全局桶用独立窗口
+    gcut = now - GLOBAL_WINDOW
+    _login_global[:] = [t for t in _login_global if t >= gcut]
 
 
 def _record_login_failure(ip: str) -> None:
@@ -250,20 +273,31 @@ def _record_login_failure(ip: str) -> None:
     with _login_lock:
         _prune_login_failures(now)
         _login_failures.setdefault(key, []).append(now)
+        # 全局桶：无论来源是谁都记一笔 —— 这是伪造转发头也绕不过的底线
+        _login_global.append(now)
 
 
 def _clear_login_failures(ip: str) -> None:
     key = _rate_limit_key(ip)
     with _login_lock:
         _login_failures.pop(key, None)
+        # 登录成功：全局桶也清空（否则正常用户登录几次就把全局额度耗尽）
+        _login_global.clear()
 
 
 def _login_blocked(ip: str) -> bool:
-    """该来源当前是否应被拒绝（超过失败阈值且仍在退避窗口内）。"""
+    """该来源当前是否应被拒绝（超过失败阈值且仍在退避窗口内）。
+
+    两层检查：全局限额 + 按来源分桶。任一触发即拒绝。
+    """
     now = time.time()
     key = _rate_limit_key(ip)
     with _login_lock:
         _prune_login_failures(now)
+        # 第一层：全局（伪造转发头也绕不过）
+        if len(_login_global) >= GLOBAL_MAX_FAILURES:
+            return True
+        # 第二层：按来源分桶
         stamps = _login_failures.get(key) or []
         if len(stamps) < LOGIN_MAX_FAILURES:
             return False

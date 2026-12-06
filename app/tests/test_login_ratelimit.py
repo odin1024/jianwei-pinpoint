@@ -106,3 +106,52 @@ class TestRateLimitBucket:
             _record_login_failure(f"forged-xff-{i}")
         assert _login_blocked("forged-xff-9999"), "换伪造值不该拿到新桶"
         _clear_login_failures("unknown")
+
+
+class TestGlobalLimit:
+    """全局桶：伪造转发头也绕不过的底线。
+
+    为什么需要全局桶
+    ----------------
+    按 IP 分桶的前提是"能拿到可信的来源 IP"，但 ASGI 里这个前提不成立：
+    uvicorn 的 ProxyHeadersMiddleware **直接改写 scope["client"]**，
+    而它在 uvicorn CLI 模式下默认开启；应用自己的中间件永远跑在它之后，
+    拿不到改写前的值。
+
+    实测踩过：只改 uvicorn.run(proxy_headers=False) 时，用
+    python -m uvicorn app:app 启动（CLI 默认开着）限流被完全绕过 ——
+    换 XFF 连错 12 次全是 401。
+
+    所以必须有与来源无关的全局限额。
+    """
+
+    def test_global_bucket_catches_forged_ips(self) -> None:
+        """即使每个伪造 IP 各自成桶，全局额度耗尽后也必须拦。"""
+        from p2s.console.deps import (
+            GLOBAL_MAX_FAILURES,
+            _clear_login_failures,
+            _login_blocked,
+            _record_login_failure,
+        )
+
+        _clear_login_failures("unknown")
+        for i in range(GLOBAL_MAX_FAILURES + 2):
+            _record_login_failure(f"10.9.{i // 256}.{i % 256}")
+        assert _login_blocked("10.9.200.200"), "全局额度已耗尽却未拦截 —— 伪造转发头可绕过限流"
+        _clear_login_failures("unknown")
+
+    def test_successful_login_clears_global(self) -> None:
+        """登录成功必须清空全局桶 —— 否则正常用户登录几次就把额度耗尽。"""
+        from p2s.console.deps import (
+            GLOBAL_MAX_FAILURES,
+            _clear_login_failures,
+            _login_blocked,
+            _record_login_failure,
+        )
+
+        _clear_login_failures("unknown")
+        for i in range(GLOBAL_MAX_FAILURES - 2):
+            _record_login_failure(f"10.8.{i // 256}.{i % 256}")
+        _clear_login_failures("unknown")
+        assert not _login_blocked("10.8.99.99"), "成功登录后全局桶应清空"
+        _clear_login_failures("unknown")

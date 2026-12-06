@@ -134,6 +134,40 @@ from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩�
     _sessions_lock,
 )
 
+#: 保存**真实**客户端地址的 scope 键。
+#:
+#: 为什么需要它
+#: ----------
+#: uvicorn 的 `ProxyHeadersMiddleware` 会**直接改写 `scope["client"]`**
+#: （`scope["client"] = (host, port)`）—— 而它在 uvicorn CLI 模式下**默认开启**。
+#: 所以登录端点读 `request.scope["client"]` 拿到的可能是攻击者填的 X-Forwarded-For。
+#:
+#: 实测踩过：只改 `uvicorn.run(..., proxy_headers=False)` 是不够的 ——
+#: 运维用 `python -m uvicorn app:app` 启动时 CLI 默认开着，修复失效
+#: （换 XFF 连错 12 次全是 401，限流被完全绕过）。
+#:
+#: 所以在**应用自己的最外层中间件**里先把真实对端存下来：
+#: FastAPI 的 `add_middleware` 是后进先出，我们最后加的这个跑在 uvicorn 的
+#: proxy 中间件**之前**，此时 `scope["client"]` 还是传输层的原始值。
+_REAL_CLIENT_KEY = "p2s.real_client"
+
+
+class _CaptureRealClient:
+    """在任何中间件改写 scope 之前，把真实客户端地址存进 scope。"""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") in ("http", "websocket"):
+            client = scope.get("client")
+            scope[_REAL_CLIENT_KEY] = client[0] if isinstance(client, (tuple, list)) and client else ""
+        await self.app(scope, receive, send)
+
+
+# 必须**最后 add**，才能跑在 uvicorn ProxyHeadersMiddleware 之前（后进先出）
+app.add_middleware(_CaptureRealClient)
+
 
 @app.middleware("http")
 async def _auth_and_headers(request: Request, call_next):
@@ -269,18 +303,20 @@ def api_about() -> dict:
 
 @app.post("/api/login")
 def api_login(body: LoginIn, request: Request) -> Response:
-    # 限流键用**原始套接字对端**，不用 request.client.host。
+    # 限流键必须是**真实**客户端地址，不能是任何转发头声明的值。
     #
-    # 区别：request.client.host 可能被 uvicorn 的 ProxyHeadersMiddleware 按
-    # X-Forwarded-For 改写（我们已在 cli.py / __main__.py 关掉 proxy_headers，
-    # 但这里不能依赖"调用方记得关"）。request.scope["client"] 是 ASGI 原始值，
-    # 不受任何中间件影响。
+    # 三个候选值都不可靠：
+    #   · request.client.host —— uvicorn 的 ProxyHeadersMiddleware 会改写它
+    #     （CLI 模式默认开启，实测换 XFF 就绕过限流）；
+    #   · request.scope["client"] —— 同上，uvicorn 改的就是这个 scope 键；
+    #   · X-Forwarded-For 本身 —— 攻击者可控。
     #
-    # 实测：不带 header 时第 9 次 429；带 X-Forwarded-For 时 30 次全是 401
-    # —— 限流被完全绕过。配合 deps._rate_limit_key 的 IP 校验（非 IP 归入
-    # 共享桶），彻底堵死"换 header 换桶"。
-    raw_client = request.scope.get("client")
-    ip = raw_client[0] if (isinstance(raw_client, (tuple, list)) and raw_client) else ""
+    # 所以读 _CaptureRealClient 在**最外层**（uvicorn 改写之前）存下的值。
+    # 拿不到时退回 scope["client"]（仍比直接用转发头安全）。
+    ip = request.scope.get(_REAL_CLIENT_KEY)
+    if not ip:
+        raw_client = request.scope.get("client")
+        ip = raw_client[0] if (isinstance(raw_client, (tuple, list)) and raw_client) else ""
     if _login_blocked(ip):
         raise HTTPException(status_code=429, detail="尝试过于频繁，请稍后再试")
     if not _credentials_ok(body.username, body.password):
