@@ -34,7 +34,6 @@ app = FastAPI(
 )
 
 #: 请求体上限（字节）。
-#: 请求体上限（字节）。
 #:
 #: 为什么需要按路径区分
 #: --------------------
@@ -53,7 +52,7 @@ app = FastAPI(
 MAX_REQUEST_BODY = 4 * 1024 * 1024
 MAX_UPLOAD_BODY = 100 * 1024 * 1024
 
-#: 走大额上限的路径（精确匹配 + 前缀）
+#: 走大额上限的路径（**精确匹配**，当前只有日志上传一个）
 _UPLOAD_PATHS = ("/api/scan/logs/upload",)
 
 
@@ -134,39 +133,19 @@ from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩�
     _sessions_lock,
 )
 
-#: 保存**真实**客户端地址的 scope 键。
-#:
-#: 为什么需要它
-#: ----------
-#: uvicorn 的 `ProxyHeadersMiddleware` 会**直接改写 `scope["client"]`**
-#: （`scope["client"] = (host, port)`）—— 而它在 uvicorn CLI 模式下**默认开启**。
-#: 所以登录端点读 `request.scope["client"]` 拿到的可能是攻击者填的 X-Forwarded-For。
-#:
-#: 实测踩过：只改 `uvicorn.run(..., proxy_headers=False)` 是不够的 ——
-#: 运维用 `python -m uvicorn app:app` 启动时 CLI 默认开着，修复失效
-#: （换 XFF 连错 12 次全是 401，限流被完全绕过）。
-#:
-#: 所以在**应用自己的最外层中间件**里先把真实对端存下来：
-#: FastAPI 的 `add_middleware` 是后进先出，我们最后加的这个跑在 uvicorn 的
-#: proxy 中间件**之前**，此时 `scope["client"]` 还是传输层的原始值。
-_REAL_CLIENT_KEY = "p2s.real_client"
-
-
-class _CaptureRealClient:
-    """在任何中间件改写 scope 之前，把真实客户端地址存进 scope。"""
-
-    def __init__(self, app) -> None:
-        self.app = app
-
-    async def __call__(self, scope, receive, send) -> None:
-        if scope.get("type") in ("http", "websocket"):
-            client = scope.get("client")
-            scope[_REAL_CLIENT_KEY] = client[0] if isinstance(client, (tuple, list)) and client else ""
-        await self.app(scope, receive, send)
-
-
-# 必须**最后 add**，才能跑在 uvicorn ProxyHeadersMiddleware 之前（后进先出）
-app.add_middleware(_CaptureRealClient)
+# 关于 X-Forwarded-For 与限流可信来源的说明（1.8.1 曾有一段无效代码，已删）
+# ---------------------------------------------------------------------------
+# 曾经加过一个 `_CaptureRealClient` 中间件，声称"在 uvicorn 改写 scope 之前
+# 存下真实对端"。那是**错的**：uvicorn 的 ProxyHeadersMiddleware 包在整个
+# ASGI app 的最外层，任何 `app.add_middleware` 都在它内层执行，不可能抢在前面。
+#
+# 真相（已用 ProxyHeadersMiddleware 对非回环对端实测确认）：
+#   XFF 改写整段包在 `if client_host in trusted_hosts:` 里，默认只信回环。
+#   · 真实远程攻击者的对端不是回环 → XFF 被忽略 → client 保持真实 IP；
+#   · 只有 localhost 自测时 XFF 才被采信（当年"绕过"只是本机假象）。
+# 所以登录端点直接读 `request.client.host` 即可，不需要任何前置中间件。
+# 可信来源的保证在部署层：proxy_headers=False（cli.py/__main__ 已设），
+# 或反代后正确配置 forwarded_allow_ips=<反代IP>。详见 deps 的全局桶注释。
 
 
 @app.middleware("http")
@@ -303,20 +282,14 @@ def api_about() -> dict:
 
 @app.post("/api/login")
 def api_login(body: LoginIn, request: Request) -> Response:
-    # 限流键必须是**真实**客户端地址，不能是任何转发头声明的值。
+    # 限流键用客户端对端地址。
     #
-    # 三个候选值都不可靠：
-    #   · request.client.host —— uvicorn 的 ProxyHeadersMiddleware 会改写它
-    #     （CLI 模式默认开启，实测换 XFF 就绕过限流）；
-    #   · request.scope["client"] —— 同上，uvicorn 改的就是这个 scope 键；
-    #   · X-Forwarded-For 本身 —— 攻击者可控。
-    #
-    # 所以读 _CaptureRealClient 在**最外层**（uvicorn 改写之前）存下的值。
-    # 拿不到时退回 scope["client"]（仍比直接用转发头安全）。
-    ip = request.scope.get(_REAL_CLIENT_KEY)
-    if not ip:
-        raw_client = request.scope.get("client")
-        ip = raw_client[0] if (isinstance(raw_client, (tuple, list)) and raw_client) else ""
+    # 对真实远程攻击者，`request.client.host` 就是其真实 IP：uvicorn 的
+    # ProxyHeadersMiddleware 只在对端受信（默认回环）时才采信 XFF，远程对端
+    # 的 XFF 会被忽略（已实测确认）。所以这里直接用它即可。
+    # 若运维把 forwarded_allow_ips 放宽到不可信网段，XFF 可被伪造 —— 那种
+    # 配置下所有来源都落到 deps 的全局桶底线（见 _login_blocked）。
+    ip = request.client.host if request.client else ""
     if _login_blocked(ip):
         raise HTTPException(status_code=429, detail="尝试过于频繁，请稍后再试")
     if not _credentials_ok(body.username, body.password):

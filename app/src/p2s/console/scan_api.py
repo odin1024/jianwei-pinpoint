@@ -172,13 +172,15 @@ def _preserve_host_side(old: dict, rec: dict) -> None:
 
     # 结论优先：主机侧已确认的暴露不能被远程的"没找到 PHP"覆盖
     if old.get("host_verified") and old.get("exposure") == "exposed":
-        if rec.get("exposure") in ("not_php", "unknown", "not_applicable"):
+        remote_verdict = rec.get("exposure")  # 先记远程原判，下面会改写 rec
+        if remote_verdict in ("not_php", "unknown", "not_applicable"):
             rec["exposure"] = old["exposure"]
             rec["risk"] = old.get("risk") or rec.get("risk")
             rec["remediation"] = old.get("remediation") or rec.get("remediation", [])
             rec["evidence"] = old.get("evidence") or rec.get("evidence", [])
+            # 用改写**前**的远程原判写消息，否则这里恒显示"判 exposed"（自相矛盾）
             rec["_remote_downgraded"] = (
-                f"远程探测判 {rec.get('exposure')!r}，但主机侧已确认 exposed —— "
+                f"远程探测判 {remote_verdict!r}，但主机侧已确认 exposed —— "
                 f"保留主机侧结论（远程看不到反代后面的 PHP）"
             )
 
@@ -364,8 +366,12 @@ def _run_discover(job, params: dict) -> dict:
                     # host_report 一起丢掉 —— 整改跟踪数据没了，主机恢复后
                     # 变成全新资产（first_seen 重置）。
                     #
-                    # 改为软标记：保留全部元数据，标 gone_since。连续多次确认
-                    # 消失才真删（由 UI/清理流程决定）。
+                    # 改为软标记：保留全部元数据，标 gone_since / 累加 gone_count。
+                    #
+                    # 注意：目前**没有**基于 gone_count 的自动硬删除闭环 ——
+                    # 这两个字段供 UI/人工参考（"这台连续失联 N 次了"），资产的
+                    # 真删只能走 DELETE /api/assets（人工）。不做自动删资产是
+                    # 刻意的：删资产不可逆，网络抖动不该让台账悄悄少东西。
                     if old is not None:
                         old["alive"] = False
                         old.setdefault("gone_since", now)
@@ -375,14 +381,6 @@ def _run_discover(job, params: dict) -> dict:
                         by_host[host] = old
                         changes.append({"host": host, "kind": "gone", "at": now, "fields": {}})
                     continue
-                diff = _diff_asset(old, rec)
-                if diff:
-                    rec["change"] = {"at": now, **diff}
-                    if old and old.get("change_history"):
-                        rec["change_history"] = (old["change_history"] or [])[-9:] + [rec["change"]]
-                    else:
-                        rec["change_history"] = [rec["change"]]
-                    changes.append({"host": host, "at": now, **diff})
                 if old:
                     rec.update(
                         {
@@ -404,12 +402,27 @@ def _run_discover(job, params: dict) -> dict:
                     #
                     # 远程探测看不到反代后面的 PHP（无 X-Powered-By、无 PHPSESSID），
                     # 它的"没找到"不能推翻主机侧的"找到了"。
+                    #
+                    # **必须在算 diff 之前保留**：否则 diff 会拿"远程判的 not_php"
+                    # 和"旧的 exposed"比，记一条 exposed→not_php 的**幻影变更**，
+                    # 而最终落库又是 exposed（没真变）。每轮周期扫描都刷一条假变化，
+                    # 把 change_history（上限 9 条）用噪声占满，真实变更被挤出。
                     _preserve_host_side(old, rec)
-                    if not diff:
-                        rec["change"] = old.get("change")
-                        rec["change_history"] = old.get("change_history", [])
                 else:
                     rec["first_seen"] = now
+
+                # 现在 rec 已经是"保留主机侧结论后"的最终形态，再算 diff 才准
+                diff = _diff_asset(old, rec)
+                if diff:
+                    rec["change"] = {"at": now, **diff}
+                    if old and old.get("change_history"):
+                        rec["change_history"] = (old["change_history"] or [])[-9:] + [rec["change"]]
+                    else:
+                        rec["change_history"] = [rec["change"]]
+                    changes.append({"host": host, "at": now, **diff})
+                elif old:
+                    rec["change"] = old.get("change")
+                    rec["change_history"] = old.get("change_history", [])
                 # 重新上线：清掉软删除标记
                 rec["alive"] = True
                 rec.pop("gone_since", None)

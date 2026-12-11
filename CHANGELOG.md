@@ -33,6 +33,44 @@
 
 ---
 
+## [1.8.2] - 2026-12-12
+
+主题：**纠正 1.8.1 的误判 —— XFF 绕过只在本机测试成立，且误引入了一个真实的登录 DoS**
+
+### 一、这次审计发现的真问题（我们上一轮"自己骗了自己"）
+
+1.8.1 报告"uvicorn CLI 启动时换 XFF 就绕过限流"，并据此加了全局桶 + `_CaptureRealClient` 中间件。
+这轮子代理审计 + 本人用 `ProxyHeadersMiddleware` 对非回环对端实测，**推翻了这个前提**：
+
+- uvicorn 的 `ProxyHeadersMiddleware` 改写 `scope["client"]` 的整段，**包在
+  `if client_host in trusted_hosts:` 里**，默认只信 `127.0.0.1,::1`；
+- **真实远程攻击者**的对端不是回环 → XFF 被完全忽略 → 按 IP 分桶**一直有效**；
+- 1.8.1 之所以测出"绕过"，是因为**在 localhost 自测**——对端恰好是 127.0.0.1，
+  XFF 被采信，这是本机假象，不代表生产。
+
+即：1.8.0 的分桶限流对真实攻击者一直是对的；1.8.1 在修一个"只在本机测试时存在"的问题。
+
+### 二、修复内容
+
+| # | 问题 | 修复 |
+|---|---|---|
+| P1-A | `_CaptureRealClient` 是无效代码，注释声称"跑在 uvicorn proxy 之前"与 ASGI 实际不符（任何 app 中间件都在 proxy 内层） | 删除该中间件；登录端点改回直接读 `request.client.host`；注释写清"可信来源靠部署层保证（proxy_headers=False 或正确配 forwarded_allow_ips）" |
+| P1-B | 全局桶统计**所有**来源 → 攻击者每 5 分钟 40 次失败即锁死所有人（含带正确口令的管理员），人人可触发的登录面 DoS | 全局桶改为**只统计 `unknown` 来源**（拿不到可信 IP 的）；合法独立 IP 走分桶、永不受全局桶影响。4 场景实测：DoS 消除、分桶仍有效、全局底线不被正常登录稀释 |
+| P2-C | `_run_discover` 里 `_diff_asset` 早于 `_preserve_host_side`，主机侧资产每轮扫描刷假的 `exposed→not_php` 变更，占满 change_history | 调换顺序：先保留主机侧结论、再算 diff |
+| P2-D | `api_rescan` 离线/上线不设/清 `gone_since`/`gone_count`，与 `_run_discover` 口径不一致；且注释承诺了不存在的自动硬删除 | 统一口径；注释改为诚实说明"gone_count 仅供 UI/人工参考，真删走 DELETE /api/assets" |
+| R-5 | `_remote_downgraded` 消息读的是已改写的 exposure，文本恒显示"判 exposed"自相矛盾 | 先存远程原判再改写 |
+| P2-E | `_body_limit_for` 注释说"精确匹配+前缀"，实际只精确匹配 | 改注释 |
+
+### 三、回归
+
+pytest **961 passed**（1 deselected）；ruff check 通过。
+
+### 四、教训（连续两轮踩同一类坑）
+
+**"验证必须覆盖真实使用方式"** —— 1.8.1 自己写下的教训，又栽在同一处：只在 localhost 验证就断定"生产可绕过"。这次靠**子代理从 ASGI 中间件栈顺序出发质疑、再用 ProxyHeadersMiddleware 对非回环对端实测**才纠正。审计结论一定要交叉验证，尤其是"我上一轮刚修过的"。
+
+---
+
 ## [1.8.1] - 2026-12-06
 
 主题：**真实服务实测发现的两个漏网问题**

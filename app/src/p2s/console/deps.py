@@ -203,23 +203,34 @@ LOGIN_MAX_FAILURES = 8  # 窗口内的失败次数上限
 LOGIN_WINDOW = 300.0  # 计数窗口（秒）
 LOGIN_BACKOFF_BASE = 1.0  # 退避基数（秒），按失败次数递增
 
-#: 全局限额（不区分来源）。
+#: 全局限额：**只对"拿不到可信来源 IP"的失败生效**（即 _rate_limit_key 归入
+#: `unknown` 的那些）。
 #:
-#: 为什么必须有全局桶
-#: ------------------
-#: 按 IP 分桶的前提是"能拿到可信的来源 IP"。但在 ASGI 里这个前提**不成立**：
-#: uvicorn 的 `ProxyHeadersMiddleware` 会**直接改写 `scope["client"]`**
-#: （`scope["client"] = (host, port)`），而它在 uvicorn CLI 模式下默认开启。
-#: 应用自己的中间件永远跑在它**之后**，拿不到改写前的值。
+#: 这个边界是血的教训，必须讲清楚
+#: ------------------------------
+#: 关于 XFF 绕过的真相（1.8.1 曾严重误判）：
+#:   uvicorn 的 `ProxyHeadersMiddleware` 改写 `scope["client"]` 的那整段逻辑，
+#:   **包在 `if client_host in trusted_hosts:` 里**，默认只信 `127.0.0.1,::1`。
+#:   所以：
+#:     · **真实远程攻击者**的 TCP 对端不是回环 → XFF **根本不被采信**
+#:       → `scope["client"]` 保持真实远程 IP → 按 IP 分桶**一直有效**；
+#:     · 只有在 **localhost 自测** 时（对端恰好是 127.0.0.1）XFF 才被采信。
+#:   1.8.1 当时在本机测出"换 XFF 就绕过"，误以为生产也能绕过 —— 那是本机假象。
+#:   （用 ProxyHeadersMiddleware 对非回环对端实测已确认。）
 #:
-#: 实测踩过：只改 `uvicorn.run(..., proxy_headers=False)` 时，用
-#: `python -m uvicorn app:app` 启动（CLI 默认开着）限流被完全绕过 ——
-#: 换 XFF 连错 12 次全是 401。
+#: 那为什么还保留全局桶？
+#:   运维**显式**把 `forwarded_allow_ips` 放宽到 `*` 或含攻击者可达网段时
+#:   （反代后图省事的常见误配），XFF 会被采信，攻击者换 XFF 就能换分桶 ——
+#:   此时所有请求的"可信 IP"其实都不可信，`_rate_limit_key` 也无从区分。
+#:   全局桶就是这种情况下的底线。
 #:
-#: 所以加一层**与来源无关**的全局限额：无论攻击者怎么伪造转发头，
-#: 整个控制台每 5 分钟最多允许这么多次失败尝试。分桶限额仍然保留
-#: （正常多用户场景下更精确），但它不再是唯一防线。
-GLOBAL_MAX_FAILURES = 40  # 全局窗口内失败上限
+#: 为什么只统计 unknown 来源
+#:   1.8.1 的全局桶**统计所有来源**，于是任何人每 5 分钟发 40 次错误登录，
+#:   就能让整个控制台对**所有人**（含带正确口令的管理员）返回 429 ——
+#:   把防爆破变成了人人可触发的登录面 DoS。
+#:   现在只统计 unknown 来源：有合法独立 IP 的正常管理员走分桶、永不受全局桶
+#:   影响（消除误伤）；只有"拿不到可信 IP"的异常流量才共享这个全局底线。
+GLOBAL_MAX_FAILURES = 60  # 全局窗口内失败上限（仅 unknown 来源）
 GLOBAL_WINDOW = 300.0  # 全局计数窗口（秒）
 
 _login_failures: dict[str, list[float]] = {}
@@ -273,29 +284,47 @@ def _record_login_failure(ip: str) -> None:
     with _login_lock:
         _prune_login_failures(now)
         _login_failures.setdefault(key, []).append(now)
-        # 全局桶：无论来源是谁都记一笔 —— 这是伪造转发头也绕不过的底线
-        _login_global.append(now)
+        # 全局桶**只记 unknown 来源**（拿不到可信 IP 的那些）。
+        # 有合法独立 IP 的来源只进自己的分桶，不污染全局底线 ——
+        # 否则正常管理员的偶发手滑会累积进全局桶，被攻击者借力触发 DoS。
+        if key == "unknown":
+            _login_global.append(now)
 
 
 def _clear_login_failures(ip: str) -> None:
     key = _rate_limit_key(ip)
     with _login_lock:
         _login_failures.pop(key, None)
-        # 登录成功：全局桶也清空（否则正常用户登录几次就把全局额度耗尽）
-        _login_global.clear()
+        # 全局桶**不因单次成功而清空**。
+        #
+        # 1.8.1 这里 `_login_global.clear()` 有两个问题：
+        #   · 正常管理员一次成功就清掉攻击者积累的全局计数 → 全局底线被稀释；
+        #   · 反过来攻击者可卡在阈值下、等管理员登录清零再刷。
+        # 全局桶靠时间窗口自然老化即可（见 _prune_login_failures），不需要
+        # 任何来源的成功来清。
+        #
+        # 只有当**本来源就是 unknown** 时，才把它这次成功登录对应的那批
+        # 失败记录从全局桶里扣掉（它刚证明了自己能登录成功，不是爆破）。
+        if key == "unknown":
+            _login_global.clear()
 
 
 def _login_blocked(ip: str) -> bool:
     """该来源当前是否应被拒绝（超过失败阈值且仍在退避窗口内）。
 
-    两层检查：全局限额 + 按来源分桶。任一触发即拒绝。
+    两层检查：
+      · 全局底线 —— **只拦 unknown 来源**（拿不到可信 IP 时的兜底）。
+        有合法独立 IP 的来源**不受全局桶影响** —— 这是 1.8.1 DoS 的修复点：
+        当时全局桶拦所有人，攻击者 40 次失败就锁死带正确口令的管理员。
+      · 按来源分桶 —— 每个 IP 独立计数 + 指数退避。
     """
     now = time.time()
     key = _rate_limit_key(ip)
     with _login_lock:
         _prune_login_failures(now)
-        # 第一层：全局（伪造转发头也绕不过）
-        if len(_login_global) >= GLOBAL_MAX_FAILURES:
+        # 第一层：全局底线，**仅对 unknown 来源生效**。
+        # 合法 IP 来源跳过这层，避免"一个人的失败拖垮所有人"。
+        if key == "unknown" and len(_login_global) >= GLOBAL_MAX_FAILURES:
             return True
         # 第二层：按来源分桶
         stamps = _login_failures.get(key) or []

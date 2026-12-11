@@ -112,11 +112,23 @@ def api_rescan(body: dict) -> dict:
                 if not body.get("note"):
                     # 前端没传 note 时保留原有备注（不能静默清空用户填的内容）
                     rec["note"] = a.get("note", "")
-                # 离线不得覆盖既有结论：探测失败时保留原记录
+                # 离线/上线的软删标记口径必须与 _run_discover 一致，
+                # 否则"复扫"按钮和"周期发现扫描"对同一台主机的 gone 计数不一致。
+                import datetime as _dt
+
+                _now = _dt.datetime.now().isoformat(timespec="seconds")
                 if not rec.get("alive"):
-                    out.append({**a, "last_checked": rec.get("last_checked") or a.get("last_checked")})
+                    # 离线：保留原记录 + 累加软删标记（与 _run_discover 一致）
+                    merged = {**a, "last_checked": rec.get("last_checked") or _now}
+                    merged["alive"] = False
+                    merged.setdefault("gone_since", _now)
+                    merged["gone_count"] = int(merged.get("gone_count") or 0) + 1
+                    out.append(merged)
                 else:
+                    # 上线：清掉软删标记（与 _run_discover 一致）
                     rec["alive"] = True
+                    rec.pop("gone_since", None)
+                    rec.pop("gone_count", None)
                     out.append(rec)
                 replaced = True
             else:
