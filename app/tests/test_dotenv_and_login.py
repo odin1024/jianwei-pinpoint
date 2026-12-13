@@ -113,19 +113,23 @@ class TestLoginPageRendering:
         assert "__P2S_USER__" not in html
         assert "admin" in html
 
-    def test_password_hint_is_readable_sentence(self):
+    def test_pw_hint_removed(self):
+        """1.8.3：登录页不再显示"口令来自 .env / 启动日志随机"提示。
+
+        这类提示适合开发态，但生产部署给用户的是一个干净的登录页，不要
+        出现实现细节。保留 `password_hint` 形参只为向后兼容调用处。
+        """
         html = self._page()
-        assert "__P2S_PW_HINT__" not in html
-        # 不能把内部 key 直接显示给用户
-        assert ">dotenv<" not in html
-        assert ".env" in html
+        assert "__P2S_PW_HINT__" not in html, "占位符必须被替换掉"
+        # 老提示文案不应再出现
+        for stale in ("启动日志", "P2S_CONSOLE_PASSWORD", "想固定口令", "当前账号"):
+            assert stale not in html, f"登录页仍残留开发态提示：{stale!r}"
 
-    def test_random_hint_mentions_log(self):
-        from p2s.console.ui import render_login
-
-        html = render_login("admin", "random")
-        assert "__P2S_PW_HINT__" not in html
-        assert "启动日志" in html
+    def test_captcha_present(self):
+        """1.8.3 登录页必须含验证码区域（问题占位 + 输入 + 刷新按钮）。"""
+        html = self._page()
+        for key in ('id="cap"', 'id="cap-q"', 'id="cap-refresh"', "/api/captcha/new"):
+            assert key in html, f"登录页缺少验证码要素：{key}"
 
     def test_password_never_rendered(self):
         from p2s.console.ui import render_login

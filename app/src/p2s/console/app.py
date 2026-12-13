@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -22,6 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel
 
 from .. import __version__ as VERSION
+from ..core.brand import APP_TAGLINE as _BRAND_TAGLINE
 from ..core.ioc import IocLibrary
 from ..core.rules import RULES
 from ..core.versions import FIXED_RELEASES
@@ -112,12 +115,14 @@ except ImportError:  # pragma: no cover —— 旧版 Starlette 没有该中间�
 
 # 共享底座（路径/存储/鉴权/任务/CSV）已拆到 deps.py
 from .deps import (  # noqa: F401  —— 显式导入，避免星号导入掩盖未定义名
+    _ENV_APPLIED,
     _UNAUTH_OK,
     ADMIN_USER,
     DATA_DIR,
     SCANS_DIR,
     SESSION_COOKIE,
     SESSION_TTL,
+    _change_admin_password,
     _clear_login_failures,
     _cookie_secure,
     _credentials_ok,
@@ -203,24 +208,95 @@ class AgentReportIn(BaseModel):
 class LoginIn(BaseModel):
     username: str = ADMIN_USER
     password: str = ""
+    captcha_id: str = ""
+    captcha_answer: str = ""
+
+
+# --------------------------------------------------------------------------
+# 简易数学题验证码（防脚本撞口令）
+#
+# 选型说明
+# --------
+# 本工具是内网评估平台，不是公网注册页。威胁模型是「低成本脚本连续
+# 撞口令」而不是「人类众包识别」。因此选**数学题**：
+#   · 服务器生成一个随机加/减法题目，前端把问题文本给用户；
+#   · 答案存在后端进程内（id→int），用完即焚；
+#   · 不需要图片资源 / Canvas / OCR 库，离线内网也能用；
+#   · 对无障碍/读屏友好（题目是文本而不是图）。
+# 失败消耗一次性 id，用户必须拉新题 —— 攻击脚本每次撞口令都要先解一题，
+# 配合分桶/全局限流，撞号成本足够高。
+_CAPTCHA_TTL = 300.0  # 5 分钟：够人类看完输完
+_CAPTCHA_MAX = 2000  # 进程内最多同时存这么多题目（防内存爆炸）
+_captcha_store: dict[str, tuple[int, float]] = {}
+_captcha_lock = threading.Lock()
+
+
+def _captcha_prune(now: float) -> None:
+    """清掉过期的题目。O(n) 但 n 有上限（_CAPTCHA_MAX），可以每次调。"""
+    cutoff = now - _CAPTCHA_TTL
+    dead = [k for k, (_, t) in _captcha_store.items() if t < cutoff]
+    for k in dead:
+        _captcha_store.pop(k, None)
+
+
+def _captcha_generate() -> dict:
+    """生成一道新题目并存进 store。返回 {id, question}。"""
+    import secrets as _secrets
+
+    now = time.time()
+    with _captcha_lock:
+        _captcha_prune(now)
+        # 到达上限：强制踢掉最老的 100 条，避免服务卡死
+        if len(_captcha_store) >= _CAPTCHA_MAX:
+            oldest = sorted(_captcha_store.items(), key=lambda kv: kv[1][1])[:100]
+            for k, _ in oldest:
+                _captcha_store.pop(k, None)
+        # 简单加/减（结果都 ≥ 0 且 ≤ 20，人类一眼能算）
+        op = _secrets.choice(["+", "-"])
+        if op == "+":
+            a, b = _secrets.randbelow(10) + 1, _secrets.randbelow(10) + 1
+            ans = a + b
+        else:
+            a = _secrets.randbelow(15) + 5
+            b = _secrets.randbelow(a) + 1
+            ans = a - b
+        cid = _secrets.token_urlsafe(9)
+        _captcha_store[cid] = (ans, now)
+        return {"id": cid, "question": f"{a} {op} {b} = ?"}
+
+
+#: 测试环境用：设为 1 跳过验证码校验（pytest/CI 不便于交互式解题）。
+#: **只应在测试里打开**；生产环境里务必不要设这个变量。
+_CAPTCHA_DISABLED = os.environ.get("P2S_CAPTCHA_DISABLED") == "1"
+
+
+def _captcha_verify(cid: str, answer: str) -> str:
+    """校验验证码。返回错误消息（空=通过）。一次性消费：无论对错都 pop。"""
+    if _CAPTCHA_DISABLED:
+        return ""
+    if not cid or not answer:
+        return "请完成验证码"
+    try:
+        ans_int = int(str(answer).strip())
+    except (ValueError, TypeError):
+        return "验证码答案必须是数字"
+    now = time.time()
+    with _captcha_lock:
+        rec = _captcha_store.pop(cid, None)
+        if rec is None:
+            return "验证码已过期或无效，请刷新"
+        expected, created = rec
+        if now - created > _CAPTCHA_TTL:
+            return "验证码已过期，请刷新"
+        if ans_int != expected:
+            return "验证码答案不正确"
+    return ""
 
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page() -> str:
-    """登录页：带上实际生效的账号名与口令来源提示。
-
-    用户最常卡在这里 —— "口令是随机生成的，只在启动日志里出现过一次"。
-    页面直接说明口令从哪来，用户不用去猜；**不回显口令本身**。
-    """
-    from .deps import _ENV_APPLIED, _generated_pw
-
-    if _ENV_APPLIED.get("P2S_CONSOLE_PASSWORD") or _ENV_APPLIED.get("P2S_ADMIN_PASSWORD"):
-        hint = "dotenv"  # 口令来自项目根 .env
-    elif _generated_pw:
-        hint = "random"  # 启动时随机生成
-    else:
-        hint = "env"  # 环境变量
-    return render_login(ADMIN_USER, hint)
+    """登录页。只带入账号名；口令来源提示已移除（1.8.3 简化登录页）。"""
+    return render_login(ADMIN_USER)
 
 
 @app.get("/api/about")
@@ -250,7 +326,7 @@ def api_about() -> dict:
     return {
         "patch_markers": patchmarkers.summary(),
         "product": "见微 Pinpoint",
-        "tagline": "PHP2Shell暴露面评估系统",
+        "tagline": _BRAND_TAGLINE,
         "version": __version__,
         "runtime": {
             "python": _pf.python_version(),
@@ -280,6 +356,168 @@ def api_about() -> dict:
     }
 
 
+# --------------------------------------------------------------------------
+# 版本更新检查：被动触发（前端点开侧栏版本号才查），进程内缓存 24h。
+#
+# 为什么是被动 + 缓存
+# ------------------
+# 启动时主动查会让首次响应变慢 + 产生无感的外网调用；用户没打开看就浪费。
+# 前端点开版本面板时才查，结果缓存到进程 → 同一进程寿命内后续点击秒出。
+# 失败时返回 latest=None + 具体原因，前端静默降级（显示"检查失败"而非崩）。
+# --------------------------------------------------------------------------
+_VERSION_CACHE: dict = {"at": 0.0, "data": None}
+_VERSION_TTL = 24 * 3600.0
+_VERSION_REPO = "odin1024/jianwei-pinpoint"
+
+
+def _version_cmp(a: str, b: str) -> int:
+    """比较两个 x.y.z 版本号。a > b 返回 1，a < b 返回 -1，相等返回 0。"""
+
+    def parts(v: str) -> tuple[int, ...]:
+        v = v.lstrip("v").split("-")[0].split("+")[0]
+        out: list[int] = []
+        for seg in v.split("."):
+            try:
+                out.append(int(seg))
+            except ValueError:
+                out.append(0)
+        # 补齐到 3 段，避免 1.8 vs 1.8.0 判成不等
+        while len(out) < 3:
+            out.append(0)
+        return tuple(out[:3])
+
+    pa, pb = parts(a), parts(b)
+    if pa > pb:
+        return 1
+    if pa < pb:
+        return -1
+    return 0
+
+
+@app.get("/api/version")
+def api_version(force: int = 0) -> dict:
+    """查询版本更新信息（当前 vs GitHub Releases latest）。
+
+    参数：
+      · force=1：**绕过**进程内 24h 缓存，强制回源 GitHub（前端"重新检查"用）
+
+    响应：
+        {
+          "current": "1.8.2",
+          "latest": "1.8.2" | None,
+          "update_available": bool,
+          "published_at": "2026-12-12T...",
+          "html_url": "https://github.com/.../releases/tag/v1.8.2",
+          "notes": "...",            # Release body 前若干字符
+          "checked_at": "ISO",       # 结果时间（用于前端提示"X 分钟前"）
+          "error": "...."            # 失败原因；成功时不含此字段
+        }
+    """
+    from .. import __version__
+
+    now = time.time()
+    # 命中进程内缓存（force=1 时跳过）
+    if not force and _VERSION_CACHE["data"] and now - _VERSION_CACHE["at"] < _VERSION_TTL:
+        return dict(_VERSION_CACHE["data"])
+
+    out: dict = {
+        "current": __version__,
+        "latest": None,
+        "update_available": False,
+        "published_at": "",
+        "html_url": f"https://github.com/{_VERSION_REPO}/releases",
+        "notes": "",
+        "checked_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    try:
+        import httpx
+
+        # GitHub Releases API：不需要鉴权；UA 必填
+        r = httpx.get(
+            f"https://api.github.com/repos/{_VERSION_REPO}/releases/latest",
+            headers={
+                "User-Agent": f"jianwei-pinpoint/{__version__}",
+                "Accept": "application/vnd.github+json",
+            },
+            timeout=6.0,
+        )
+        if r.status_code == 404:
+            out["error"] = "仓库尚无 Release（或仓库不可见）"
+        elif r.status_code != 200:
+            out["error"] = f"GitHub 返回 HTTP {r.status_code}"
+        else:
+            data = r.json()
+            tag = str(data.get("tag_name") or "").lstrip("v")
+            out["latest"] = tag or None
+            out["published_at"] = str(data.get("published_at") or "")
+            out["html_url"] = str(data.get("html_url") or out["html_url"])
+            # Release body 可能很长，截前 800 字作摘要（面板里能完整看到）
+            notes = str(data.get("body") or "").strip()
+            out["notes"] = notes[:800] + ("..." if len(notes) > 800 else "")
+            if tag:
+                out["update_available"] = _version_cmp(tag, __version__) > 0
+    except Exception as exc:  # noqa: BLE001 —— 版本检查失败不该影响主功能
+        out["error"] = f"检查失败：{type(exc).__name__}"
+
+    _VERSION_CACHE["at"] = now
+    _VERSION_CACHE["data"] = out
+    return dict(out)
+
+
+# --------------------------------------------------------------------------
+# 账户：/api/me 返回当前登录身份；/api/me/password 修改口令
+#
+# 为什么要有 /api/me
+# -----------------
+# 前端右上角要显示用户名、头像首字母；侧栏可能也要显示角色。先前这些信息
+# 是在模板里写死 ADMIN_USER，但一旦将来支持多账号（哪怕只是读 .env 里的
+# 第二个用户），模板写死就要改一堆地方。统一走 API 更可持续，且前端能
+# 独立做"会话失效 → 跳登录"的处理。
+# --------------------------------------------------------------------------
+@app.get("/api/me")
+def api_me() -> dict:
+    """返回当前登录身份。鉴权中间件保证到这里时已登录。"""
+    return {
+        "username": ADMIN_USER,
+        "role": "admin",
+        # 提示前端"这个口令是环境变量注入的，改也只在本进程生效"
+        "password_persistent": bool(
+            _ENV_APPLIED.get("P2S_CONSOLE_PASSWORD") or _ENV_APPLIED.get("P2S_ADMIN_PASSWORD")
+        ),
+    }
+
+
+@app.get("/api/captcha/new")
+def api_captcha_new() -> dict:
+    """给登录页签发一道验证码。登录时必须附带 id + answer。"""
+    return _captcha_generate()
+
+
+class ChangePwIn(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/api/me/password")
+def api_change_password(body: ChangePwIn, request: Request) -> Response:
+    """修改当前账户口令（运行时生效；重启后会回到 .env 中的值）。
+
+    成功后**不作废当前会话**（用户正在用的那个），只是让新口令对后续登录
+    生效 —— 否则用户改完就被踢出去再登录一遍，体验差而无收益。
+    但同时会清掉当前来源的失败计数（相当于一次成功操作）。
+    """
+    err = _change_admin_password(body.old_password, body.new_password)
+    if err:
+        # 失败按登录失败同等限流（防"猜旧口令"）
+        ip = request.client.host if request.client else ""
+        _record_login_failure(ip)
+        raise HTTPException(status_code=400, detail=err)
+    # 成功：清失败计数
+    ip = request.client.host if request.client else ""
+    _clear_login_failures(ip)
+    return JSONResponse({"ok": True, "message": "密码已更新（仅当前运行期）"})
+
+
 @app.post("/api/login")
 def api_login(body: LoginIn, request: Request) -> Response:
     # 限流键用客户端对端地址。
@@ -292,6 +530,13 @@ def api_login(body: LoginIn, request: Request) -> Response:
     ip = request.client.host if request.client else ""
     if _login_blocked(ip):
         raise HTTPException(status_code=429, detail="尝试过于频繁，请稍后再试")
+    # 验证码校验先于口令比对：
+    # · 验证码本身是一次性的（通过与不通过都会从 store 里 pop）
+    # · 失败也要记一次限流失败，避免攻击者用无 captcha 请求绕开验证码消耗
+    cap_err = _captcha_verify(body.captcha_id, body.captcha_answer)
+    if cap_err:
+        _record_login_failure(ip)
+        raise HTTPException(status_code=400, detail=cap_err)
     if not _credentials_ok(body.username, body.password):
         _record_login_failure(ip)
         time.sleep(0.4)  # 拖慢暴力破解

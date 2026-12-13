@@ -14,8 +14,11 @@
 
 APP_NAME_CN = "见微"
 APP_NAME_EN = "Pinpoint"
-APP_TAGLINE = "PHP 暴露面评估"
-APP_TITLE = "见微 Pinpoint · PHP 暴露面评估"
+#: 副标题（完整名称）。**不要截断** —— 报告页眉/页脚都会原样引用，
+#: 曾写成 "PHP 暴露面评估"（少了"2Shell"和"系统"），与控制台、README
+#: 里的「PHP2Shell暴露面评估系统」不一致，客户看到的报告像半成品。
+APP_TAGLINE = "PHP2Shell 暴露面评估系统"
+APP_TITLE = f"见微 Pinpoint · {APP_TAGLINE}"
 CLI_NAME = "pinpoint"
 CLI_ALIAS = "p2s"
 

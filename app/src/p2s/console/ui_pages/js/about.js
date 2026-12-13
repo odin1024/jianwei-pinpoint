@@ -28,7 +28,7 @@ async function loadAbout(c){
   <div class="grid kpis" style="--kpi-cols:6">
     <div class="kpi hero"><div class="k">${ico('shield','s12')}当前版本</div>
       <div class="v num">${esc(a.version)}</div>
-      <div class="d">${esc(rt.python||'')} · ${esc((rt.platform||'').slice(0,30))}</div></div>
+      <div class="d" id="about-ver-sub">${esc(rt.python||'')} · ${esc((rt.platform||'').slice(0,30))}</div></div>
     <div class="kpi quiet"><div class="k">${ico('file','s12')}加固规则</div>
       <div class="v num">${ru.total||0}</div>
       <div class="d">${ru.auto||0} 条可自动执行</div></div>
@@ -41,6 +41,15 @@ async function loadAbout(c){
     <div class="kpi quiet"><div class="k">${ico('check','s12')}判定基线</div>
       <div class="v num">${Object.keys(sc.fixed_releases||{}).length}</div>
       <div class="d">条 PHP 分支有修复版本</div></div>
+  </div>
+
+  <!-- 软件更新：独立卡片，入口在关于页也方便；与侧栏底部版本按钮共用 /api/version -->
+  <div class="card" style="margin-top:14px">
+    <div class="card-h"><h3>软件更新</h3><div class="sp"></div>
+      <span class="muted" style="font-size:var(--fs-xs)" id="about-ver-meta"></span></div>
+    <div class="card-b" id="about-ver-body">
+      <div class="muted">正在检查 GitHub Releases …</div>
+    </div>
   </div>
 
   <div class="card" style="margin-top:14px">
@@ -115,4 +124,86 @@ async function loadAbout(c){
       </ul>
     </div>
   </div>`;
+
+  /* 异步查版本更新。失败降级为"检查失败"，不影响关于页其它内容。
+     与侧栏底部版本面板走同一 /api/version（后端缓存 24h）。 */
+  renderAboutVersion(a.version);
+}
+
+async function renderAboutVersion(current){
+  const body=$('#about-ver-body'), meta=$('#about-ver-meta'), sub=$('#about-ver-sub');
+  if(!body) return;
+  let d;
+  try{ d=await api('/api/version') }
+  catch(e){
+    body.innerHTML=`<div class="muted">检查失败：${esc(e.message||e)}</div>`;
+    return;
+  }
+  // 状态判定与侧栏版本面板保持一致：一律拿线上版本与**当前运行版本**比
+  const cmp = d.error || !d.latest ? 0 : verCmpLocal(d.latest, current);
+  const hasUpdate = cmp > 0;
+  const published = d.published_at ? new Date(d.published_at).toLocaleDateString('zh-CN') : '';
+
+  // 关于页"当前版本"卡片的副文本加一行状态
+  if (sub) {
+    const old = sub.textContent;
+    if (d.error) {
+      sub.innerHTML = old + ' · <span class="muted">更新检查失败</span>';
+    } else if (hasUpdate) {
+      sub.innerHTML = old + ' · <span style="color:var(--danger);font-weight:600">有新版本 v' + esc(d.latest) + '</span>';
+    } else if (d.latest) {
+      sub.innerHTML = old + ' · <span style="color:var(--ok)">已是最新</span>';
+    }
+  }
+  if (meta && d.checked_at) {
+    meta.textContent = '最后检查：' + esc(d.checked_at.replace('T', ' ').slice(0, 16));
+  }
+
+  let statusHtml;
+  if (d.error) {
+    statusHtml = `<div class="hint" style="padding:10px 12px;background:var(--surface-2);
+      border:1px solid var(--border);border-radius:var(--r);color:var(--text-2)">
+      ${esc(d.error)}
+      <div class="muted" style="font-size:var(--fs-xs);margin-top:6px">
+        这不影响工具的检测与加固功能；可稍后点"重新检查"再试。</div>
+    </div>`;
+  } else if (hasUpdate) {
+    statusHtml = `<div class="ver-head">
+      <div><span style="font-size:var(--fs-l);color:var(--danger);font-weight:650">发现新版本 v${esc(d.latest)}</span>
+        ${published ? `<span class="muted" style="margin-left:8px;font-size:var(--fs-xs)">${esc(published)} 发布</span>` : ''}
+      </div>
+      <a class="btn primary sm" href="${esc(d.html_url)}" target="_blank" rel="noopener">
+        ${ico('globe', 's12')} 查看 Release
+      </a>
+    </div>
+    ${d.notes ? `<div style="margin-top:10px">
+      <div class="muted" style="font-size:var(--fs-xs);margin-bottom:6px">本次更新内容</div>
+      <pre class="ver-notes-body" style="margin:0">${esc(d.notes)}</pre>
+    </div>` : ''}`;
+  } else if (d.latest) {
+    // 版本相同，或本地更高（开发版/预发布）—— 两种情况都**无需更新**，
+    // 但本地更高时要顺带说明线上号，免得用户以为自己在用旧版。
+    statusHtml = `<div class="ver-head">
+      <div><span style="font-size:var(--fs-l);color:var(--ok);font-weight:650">已是最新版本</span>
+        ${cmp < 0 ? `<span class="muted" style="margin-left:8px;font-size:var(--fs-xs)">
+          线上发布版为 v${esc(d.latest)}${published ? '（' + esc(published) + '）' : ''}，当前版本更高</span>` : ''}
+      </div>
+      <a class="btn sm ghost" href="${esc(d.html_url)}" target="_blank" rel="noopener">
+        ${ico('globe', 's12')} GitHub
+      </a>
+    </div>`;
+  } else {
+    statusHtml = `<div class="muted">线上暂无发布版本</div>`;
+  }
+  body.innerHTML=`
+    <div class="ver-current">
+      <span class="muted" style="font-size:var(--fs-xs)">当前运行版本</span>
+      <span class="mono" style="margin-left:8px;font-weight:650">v${esc(current||'')}</span>
+    </div>
+    <div style="margin-top:10px">${statusHtml}</div>
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <button class="btn sm" onclick="renderAboutVersion('${esc(current||'')}')">
+        ${ico('refresh','s12')} 重新检查
+      </button>
+    </div>`;
 }

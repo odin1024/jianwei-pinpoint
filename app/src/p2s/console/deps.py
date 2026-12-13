@@ -61,36 +61,53 @@ _UNAUTH_OK = {
     "/login",
     "/api/login",
     "/api/health",
+    "/api/captcha/new",  # 登录页要在登录前能拿验证码，必须匿名可访问
     "/favicon.ico",
     # Agent 用 X-P2S-Token 鉴权，不走会话 Cookie；端点内部自己校验令牌
     "/api/agent/report",
 }
 
-#: 控制台账号名（口令一律走下面的随机生成 / 环境变量，不设默认值）
+#: 控制台账号名
 ADMIN_USER = os.environ.get("P2S_ADMIN_USER", "admin")
 
-#: 登录口令：显式配置优先，否则每次启动随机生成
+#: 控制台**默认**登录口令。
+#:
+#: 为什么用固定默认值（而不是每次随机生成）
+#: ----------------------------------------
+#: 随机生成的口令只在启动日志里出现一次，用户经常"登不上去"，尤其在
+#: Docker / systemd 里看不到前台输出时几乎无法自助恢复。
+#: 固定默认值让"开箱即可登录"，配合登录页的验证码与失败限流，足以挡住
+#: 脚本撞号。
+#:
+#: 但**默认口令是公开的**（写在代码里），所以：
+#:   · 只适合本机 / 内网可信环境；
+#:   · 任何对外可达的部署**必须**改掉 —— 启动时会打醒目告警，
+#:     控制台里也能在"账户设置"里改（运行期生效）或写 .env 永久固定。
+DEFAULT_CONSOLE_PASSWORD = "Pinpoint@2026"
+
+#: 登录口令：环境变量优先，否则用固定默认值
 CONSOLE_PASSWORD = os.environ.get("P2S_CONSOLE_PASSWORD", "")
-_generated_pw = not CONSOLE_PASSWORD
-if _generated_pw:
-    CONSOLE_PASSWORD = secrets.token_urlsafe(12)
+_using_default_pw = not CONSOLE_PASSWORD
+if _using_default_pw:
+    CONSOLE_PASSWORD = DEFAULT_CONSOLE_PASSWORD
 
 #: P2S_ADMIN_PASSWORD 可单独覆盖登录口令；未设时与 CONSOLE_PASSWORD 一致
 _ADMIN_PW_ENV = os.environ.get("P2S_ADMIN_PASSWORD", "")
 ADMIN_PASSWORD = _ADMIN_PW_ENV or CONSOLE_PASSWORD
+#: 上一行的默认判定也要考虑 P2S_ADMIN_PASSWORD —— 只要任一个显式设了就不算默认
+if _ADMIN_PW_ENV:
+    _using_default_pw = False
 
-if _generated_pw:
+if _using_default_pw:
     print(
-        f"[p2s] 未设置 P2S_CONSOLE_PASSWORD，本次启动登录凭据：\n"
-        f"[p2s]   用户名：{ADMIN_USER}\n"
-        f"[p2s]   口令  ：{CONSOLE_PASSWORD}\n"
-        f"[p2s] 生产部署请显式设置 P2S_CONSOLE_PASSWORD，否则每次重启口令都会变。\n"
-        f"[p2s] 想固定口令：在项目根建 .env 写入 "
-        f"P2S_CONSOLE_PASSWORD=你的口令（该文件不会被提交到版本库）。",
+        f"[p2s] 正在使用**默认登录口令**（用户名 {ADMIN_USER}，口令见 README）。\n"
+        f"[p2s] 默认口令是公开的，只适合本机/内网可信环境。\n"
+        f"[p2s] 对外部署前请务必改掉：控制台「右上角账户 → 账户设置」可改（运行期生效），\n"
+        f"[p2s] 或在项目根 .env 写 P2S_CONSOLE_PASSWORD=你的口令 后重启（永久生效）。",
         file=sys.stderr,
     )
 elif _ENV_APPLIED:
-    # 从 .env 读到固定口令 —— 明确告诉用户"口令来自 .env"，免得以为还是随机生成
+    # 从 .env 读到固定口令 —— 明确告诉用户"口令来自 .env"，免得以为还是默认
     print(
         f"[p2s] 已从 .env 读取控制台口令（用户 {ADMIN_USER}）。\n"
         f"[p2s] 想改口令：编辑项目根的 .env 里的 P2S_CONSOLE_PASSWORD 后重启。",
@@ -186,6 +203,57 @@ def _credentials_ok(user: str, password: str) -> bool:
     user_ok = hmac.compare_digest((user or "").strip(), ADMIN_USER)
     pw_ok = hmac.compare_digest(password or "", ADMIN_PASSWORD)
     return user_ok and pw_ok
+
+
+def _validate_new_password(new_pw: str) -> str:
+    """校验新口令的复杂度。返回错误消息（空串=通过）。
+
+    要求：
+      · 至少 8 位（长度是防爆破最有效的维度）
+      · 至少含字母与数字各一（避免纯数字/纯字母）
+      · 不得与当前 ADMIN_USER 完全相同（极弱的常见错误）
+      · 不得含控制字符
+    """
+    if not new_pw:
+        return "新密码不能为空"
+    if len(new_pw) < 8:
+        return "新密码至少 8 位"
+    if len(new_pw) > 128:
+        return "新密码过长（上限 128）"
+    if new_pw.strip() != new_pw:
+        return "新密码首尾不能有空白字符"
+    if any(ord(c) < 0x20 for c in new_pw):
+        return "新密码含不可见控制字符"
+    has_alpha = any(c.isalpha() for c in new_pw)
+    has_digit = any(c.isdigit() for c in new_pw)
+    if not (has_alpha and has_digit):
+        return "新密码需同时包含字母和数字"
+    if new_pw.lower() == ADMIN_USER.lower():
+        return "新密码不能与账号相同"
+    return ""
+
+
+def _change_admin_password(old_pw: str, new_pw: str) -> str:
+    """修改控制台口令（运行时生效）。返回错误消息（空串=成功）。
+
+    注意：
+      · 这个修改**只在当前进程内存里生效**，重启后会回到 .env 里的值。
+        前端会向用户说明这一点，让用户决定是否也去改 .env。
+      · 旧口令必须正确；新口令必须通过 _validate_new_password。
+      · 并发安全：读写 ADMIN_PASSWORD 虽然是 Python 原子操作（字符串绑定），
+        但为防"同时两个请求都通过旧口令校验"，加锁一致性。
+    """
+    global ADMIN_PASSWORD
+    err = _validate_new_password(new_pw)
+    if err:
+        return err
+    with _login_lock:
+        if not hmac.compare_digest(old_pw or "", ADMIN_PASSWORD):
+            return "当前密码不正确"
+        if hmac.compare_digest(new_pw, ADMIN_PASSWORD):
+            return "新密码不能与当前密码相同"
+        ADMIN_PASSWORD = new_pw
+    return ""
 
 
 # --------------------------------------------------------------------------

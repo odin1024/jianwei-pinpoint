@@ -1,7 +1,7 @@
 async function loadOverview(c){
   const o=await api('/api/overview');
   S.assets=(await api('/api/assets')).assets;
-  STATE.overview=o; renderSideStat();
+  STATE.overview=o; renderNavBadges();
   const exp=[['exposed',o.exposed],['unknown',o.unknown],['patched',o.patched],['not_php',o.not_php]];
   // 环图四档用**独立的语义色**，不用正文色：
   // 之前「已修复」是 var(--text-2)（正文色），于是环图里最大的一段看起来

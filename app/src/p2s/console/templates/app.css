@@ -44,7 +44,7 @@
   --fs-xl:20px;    /* 卡片标题、KPI 数值 */
   --fs-2xl:26px;   /* 大标题、KPI 强调值 */
   --fs-3xl:34px;   /* 页面级强调数字 */
-  --sidebar:208px; --topbar:56px;
+  --sidebar:208px; --sidebar-mini:56px; --topbar:56px;
   --sans:"Inter","Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
 [data-theme="dark"] table,
 [data-theme="dark"] td,
@@ -87,21 +87,24 @@ svg.i.s18{width:18px;height:18px;flex:0 0 18px}
 .sidebar{width:var(--sidebar);flex:0 0 var(--sidebar);position:fixed;inset:0 auto 0 0;z-index:40;
   background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column}
 /* 品牌区：标题 + 副标题两行，所以高度比顶栏略高一点（56 → 62），
-   让副标题能完整显示而不被裁掉。 */
-.brand{height:auto;min-height:var(--topbar);padding:9px 14px;border-bottom:1px solid var(--border);
-  display:flex;align-items:center;gap:9px}
+   让副标题能完整显示而不被裁掉。
+   position:relative —— 折叠按钮用绝对定位浮在右 border 上（见 .side-toggle），
+   这样它**不占布局宽度**，品牌文字不会被挤到换行。 */
+.brand{position:relative;height:auto;min-height:var(--topbar);padding:9px 14px;
+  border-bottom:1px solid var(--border);display:flex;align-items:center;gap:9px}
 .brand-mark{width:30px;height:30px;border-radius:8px;background:var(--accent);color:#fff;
   display:grid;place-items:center;flex:0 0 30px;line-height:0}
 .brand-txt{min-width:0;overflow:hidden;flex:1}
 /* 品牌名是标识元素，不是内容元素：保持紧凑、不换行。
    副标题「PHP2Shell暴露面评估系统」是 13 个汉字 + 8 个拉丁字符，
-   11px 下约需 150px；侧栏 208px 减去图标 30px + 间距 9px + 内距 32px
-   只剩 137px，必然被截断 —— 所以副标题用 --fs-2xs 之外再收紧字距，
-   并且允许它**换行到两行**（brand 高度允许），而不是省略号截断。 */
+   11px 下约需 125px；侧栏 208px 减去图标 30px + 间距 9px + 内距 28px
+   剩 141px，**刚好放得下**。
+   关键：用 nowrap + ellipsis 兜底，绝不换行 —— 换行会把品牌区撑成 3 行、
+   排版立刻变丑（曾因折叠按钮挤占 24px 宽度而实际发生）。 */
 .brand-txt b{display:block;font-size:var(--fs-s);font-weight:650;line-height:1.25;white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis}
 .brand-txt span{display:block;font-size:var(--fs-2xs);color:var(--text-3);letter-spacing:0;
-  line-height:1.35;overflow:hidden}
+  line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav{padding:var(--sp-3) var(--sp-3);flex:1;overflow-y:auto}
 /* 分组标题：纯中文，uppercase 无效 —— 去掉，只保留字重与字距 */
 .nav-group{padding:14px 8px 6px;font-size:var(--fs-2xs);font-weight:600;color:var(--text-3);letter-spacing:.4px}
@@ -363,14 +366,51 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .alert .body{flex:1;min-width:0}
 .alert .act{margin-left:auto;flex:0 0 auto;display:flex;gap:var(--sp-2);align-items:center}
 
-/* ---- 侧栏折叠 / 移动端 ---- */
+/* ---- 侧栏折叠 / 移动端 ----
+   mini 态只显示图标，宽度 --sidebar-mini(56px)。品牌文字、分组标题、
+   导航文字、底部版本按钮全部隐藏；只保留图标与折叠按钮本身。
+   主区域 margin-left 跟随侧栏宽度联动。 */
 .sidebar{transition:width .18s ease,transform .18s ease}
-.sidebar.mini{width:56px;flex-basis:56px}
-.sidebar.mini .brand-txt,.sidebar.mini .nav a .lbl,.sidebar.mini .nav-label,.sidebar.mini .side-foot{display:none}
-.sidebar.mini .nav a{justify-content:center;padding:9px 0}
+.sidebar.mini{width:var(--sidebar-mini);flex-basis:var(--sidebar-mini)}
+.sidebar.mini .brand-txt,
+.sidebar.mini .nav a .lbl,
+.sidebar.mini .nav-group,
+.sidebar.mini .side-foot{display:none}
+.sidebar.mini .nav a{justify-content:center;padding:9px 0;margin:0 auto;width:40px}
 .sidebar.mini .nav a .cnt{display:none}
-.sidebar.mini .brand{justify-content:center;padding:0 9px}
+/* mini 态计数徽章被隐藏 → 用图标角上的小圆点补偿，避免丢失"有待处理项"的信号。
+   红色=需要关注的计数（暴露面/整改），蓝色=运行中的任务。
+   :has() 让"只有存在非隐藏徽章时"才画点，没有计数就不会多出一堆点。 */
+.sidebar.mini .nav a:has(.cnt:not(.hide))::after{
+  content:"";position:absolute;top:5px;right:6px;width:6px;height:6px;
+  border-radius:50%;background:var(--danger);box-shadow:0 0 0 2px var(--surface)}
+.sidebar.mini .nav a:has(.cnt.run:not(.hide))::after{background:var(--accent)}
+/* mini 态分组之间保留一点点呼吸：第一个紧跟空的 nav-group 的 a 加上 margin-top，
+   用 nav-group+a 的相邻选择器精准命中，比全局 margin 更稳 */
+.sidebar.mini .nav-group + a{margin-top:9px}
+.sidebar.mini .brand{justify-content:center;padding:0 9px;gap:0}
+/* mini 态折叠按钮：仍在品牌行右边缘，仅图标方向翻转 */
+.sidebar.mini .side-toggle{right:-12px}
+.sidebar.mini .side-toggle .i{transform:rotate(180deg)}
+/* 折叠按钮本体：**绝对定位浮在侧栏右 border 上**，不参与 flex 布局 ——
+   否则它会占掉 24px 宽度，把品牌副标题挤成两行（实测 brand-txt 只剩 107px）。
+   与 logo 同高（品牌行垂直中心），两种状态位置一致，用户永远找得到。 */
+.side-toggle{position:absolute;right:-12px;top:50%;transform:translateY(-50%);
+  width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:50%;
+  background:var(--surface);color:var(--text-3);cursor:pointer;z-index:1;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 1px 3px rgba(16,24,40,.08);
+  transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+.side-toggle:hover{background:var(--accent);color:#fff;border-color:var(--accent);
+  box-shadow:0 2px 8px rgba(29,78,216,.28)}
+.side-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.side-toggle .i{width:14px;height:14px;transition:transform .18s ease}
+/* 移动端抽屉模式不需要这个把手（顶部已有 ☰ 按钮） */
+@media(max-width:900px){ .side-toggle{display:none} }
+/* 主区域宽度跟随侧栏联动。
+   `.main` 的基础 margin-left 在 L131，这里只补 transition 与 mini 态。 */
 .main{transition:margin-left .18s ease}
+.app.sb-mini .main{margin-left:var(--sidebar-mini)}
 .mobile-btn{display:none}
 @media(max-width:900px){
   .sidebar{transform:translateX(-100%);box-shadow:0 8px 24px rgba(16,20,26,.12)}
@@ -459,7 +499,115 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .alert-item.crit .i{color:var(--danger)} .alert-item.warn .i{color:var(--warn)}
 .alert-item.ok .i{color:var(--ok)}
 .alert-item .btn{flex:0 0 auto}
-@media (max-width:720px){ .pop{right:8px;left:8px;width:auto} }
+
+/* ---- 版本按钮（侧栏底部）---- */
+.ver-btn{display:flex;align-items:center;gap:var(--sp-3);width:100%;padding:7px 9px;
+  background:transparent;border:1px solid transparent;border-radius:var(--r);
+  color:var(--text-2);font:inherit;cursor:pointer;text-align:left;position:relative;
+  transition:background .15s,border-color .15s,color .15s}
+.ver-btn:hover{background:var(--surface-2);border-color:var(--border);color:var(--text-1)}
+.ver-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ver-txt{font-size:var(--fs-2xs);font-weight:650;font-variant-numeric:tabular-nums;flex:1}
+.ver-ic{width:13px;height:13px;color:var(--text-3);flex:0 0 auto}
+.ver-btn:hover .ver-ic{color:var(--text-2)}
+/* 脉动小点：有新版本时亮起 */
+.ver-dot{display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:var(--danger);flex:0 0 auto;
+  box-shadow:0 0 0 0 rgba(217,45,32,.6);animation:verPulse 2.2s ease-out infinite}
+@keyframes verPulse{
+  0%{box-shadow:0 0 0 0 rgba(217,45,32,.55)}
+  70%{box-shadow:0 0 0 7px rgba(217,45,32,0)}
+  100%{box-shadow:0 0 0 0 rgba(217,45,32,0)}
+}
+
+/* ---- 版本面板：从侧栏底部向上弹出 ---- */
+/* 宽度 = 侧栏 + 70px 的小溢出，让面板主体落在侧栏区域内（避免盖主内容的
+   表格行），右侧溢出的少量宽度仅覆盖主区域的左侧留白，不影响阅读。
+   向上定位：bottom 从侧栏按钮上方起，整个面板位于侧栏内。 */
+.pop-lb{right:auto;top:auto;
+  left:10px;bottom:52px;
+  width:min(288px,calc(var(--sidebar) + 80px),92vw)}
+.pop-lb .pop-b{padding:var(--sp-4);max-height:min(460px,70vh)}
+/* 小三角指向底部版本按钮（视觉锚点） */
+.pop-lb::after{content:"";position:absolute;left:28px;bottom:-6px;
+  width:12px;height:12px;background:var(--surface);
+  border-right:1px solid var(--border);border-bottom:1px solid var(--border);
+  transform:rotate(45deg)}
+.ver-row{display:flex;align-items:center;gap:var(--sp-3);padding:9px 0;
+  border-bottom:1px dashed var(--border)}
+.ver-row:last-of-type{border-bottom:0}
+/* 上下排布：状态文本通常较长（会换行），左右两列会让标签孤零零地垂直居中 */
+.ver-row.stack{flex-direction:column;align-items:flex-start;gap:var(--sp-1)}
+.ver-row.stack .ver-k{flex:none}
+.ver-row.stack .ver-v{line-height:1.6}
+.ver-k{flex:0 0 72px;font-size:var(--fs-xs);color:var(--text-3)}
+.ver-v{flex:1;font-size:var(--fs-s);color:var(--text-1);display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;min-width:0}
+.ver-v .tag{font-size:var(--fs-2xs);flex:0 0 auto}
+.ver-v .muted{font-size:var(--fs-xs)}
+.ver-notes{margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--border)}
+.ver-notes-body{margin:0;max-height:180px;overflow:auto;padding:9px var(--sp-3);
+  background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r);
+  font:inherit;font-size:var(--fs-xs);line-height:1.65;color:var(--text-2);
+  white-space:pre-wrap;word-break:break-word}
+.ver-acts{display:flex;gap:var(--sp-2);margin-top:var(--sp-4);align-items:center}
+.ver-acts .btn{display:inline-flex;align-items:center;gap:5px}
+
+/* 关于页"软件更新"卡片 */
+.ver-current{font-size:var(--fs-s);color:var(--text-2)}
+.ver-head{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.ver-head>div:first-child{flex:1;display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+
+/* ---- 顶栏账户按钮 ---- */
+.user-btn{display:flex;align-items:center;gap:var(--sp-2);padding:4px 10px 4px 4px;
+  border:1px solid var(--border);border-radius:16px;background:transparent;color:var(--text-1);
+  font:inherit;cursor:pointer;transition:background .14s,border-color .14s}
+.user-btn:hover{background:var(--surface-2);border-color:var(--border-2)}
+.user-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.user-avatar{display:inline-flex;align-items:center;justify-content:center;
+  width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;
+  font-size:var(--fs-xs);font-weight:650;text-transform:uppercase;flex:0 0 auto}
+.user-avatar.lg{width:36px;height:36px;font-size:var(--fs-m)}
+.user-name{font-size:var(--fs-xs);font-weight:600;max-width:120px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+
+/* ---- 账户下拉菜单 ---- */
+.user-menu{position:fixed;right:14px;top:58px;width:min(260px,92vw);
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  box-shadow:0 18px 48px rgba(16,20,26,.18);z-index:90;overflow:hidden}
+.user-menu-h{display:flex;align-items:center;gap:var(--sp-3);
+  padding:var(--sp-4);border-bottom:1px solid var(--border);background:var(--surface-2)}
+.user-info{min-width:0;flex:1}
+.user-menu-name{font-size:var(--fs-s);font-weight:650;color:var(--text-1);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.user-menu-role{font-size:var(--fs-2xs);color:var(--text-3);margin-top:2px}
+.user-menu-items{padding:6px 0}
+.user-menu-item{display:flex;align-items:center;gap:var(--sp-3);width:100%;
+  padding:9px var(--sp-4);background:transparent;border:0;color:var(--text-1);
+  font:inherit;font-size:var(--fs-s);cursor:pointer;text-align:left}
+.user-menu-item:hover{background:var(--surface-2)}
+.user-menu-item .i{color:var(--text-3);flex:0 0 auto}
+.user-menu-item.danger{color:var(--danger)}
+.user-menu-item.danger .i{color:var(--danger)}
+.user-menu-item.danger:hover{background:var(--accent-soft)}
+.user-menu-sep{height:1px;background:var(--border);margin:6px 0}
+
+/* ---- 系统设置里的行 / 开关 ---- */
+.st-row{display:flex;align-items:center;gap:var(--sp-3);padding:10px 0;
+  border-bottom:1px dashed var(--border)}
+.st-row:last-of-type{border-bottom:0}
+.st-row>div:first-child{flex:1;min-width:0}
+.st-k{font-size:var(--fs-s);color:var(--text-1);font-weight:550}
+.st-d{font-size:var(--fs-xs);margin-top:2px}
+.switch{position:relative;display:inline-block;width:38px;height:22px;flex:0 0 auto}
+.switch input{opacity:0;width:0;height:0}
+.switch-slider{position:absolute;inset:0;background:var(--surface-3);border-radius:22px;
+  transition:background .14s;cursor:pointer}
+.switch-slider::before{content:"";position:absolute;left:2px;top:2px;width:18px;height:18px;
+  border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .14s}
+.switch input:checked + .switch-slider{background:var(--accent)}
+.switch input:checked + .switch-slider::before{transform:translateX(16px)}
+
+@media (max-width:720px){ .pop{right:8px;left:8px;width:auto} .pop-lb{left:8px;right:8px;bottom:8px} }
 
 /* ---- 骨架屏 / spinner ---- */
 .skl{background:linear-gradient(90deg,var(--surface-3) 25%,var(--surface-2) 37%,var(--surface-3) 63%);

@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-1.8.2-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.9.0-black.svg)](https://github.com/odin1024/jianwei-pinpoint/releases/latest)
 [![Release](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml/badge.svg)](https://github.com/odin1024/jianwei-pinpoint/actions/workflows/release.yml)
 
 [下载最新版](https://github.com/odin1024/jianwei-pinpoint/releases/latest) ·
@@ -141,6 +141,9 @@ p2s serve --port 18080
 
 > 附件由对应 tag 的源码构建，并已通过「包数据完整 + 干净环境安装冒烟」校验。
 > 基础依赖只有 `httpx`；Web 控制台需要 `[console]`（FastAPI / uvicorn / pydantic）。
+>
+> 不设 `P2S_CONSOLE_PASSWORD` 也能直接启动，此时用内置默认口令
+> `admin` / `Pinpoint@2026`（登录还需填一道数学题验证码）。**对外部署务必改掉。**
 
 ### 方式二：Docker（推荐用于正式部署）
 
@@ -183,14 +186,19 @@ P2S_CONSOLE_PASSWORD=换成你自己的强口令
 启动时自动读取（`app/.env` 或仓库根 `.env`，向上最多找 3 层）。
 **该文件已在 `.gitignore` 里，不会被提交。**
 
-优先级：**真实环境变量 > `.env`** —— CI 里 `P2S_CONSOLE_PASSWORD=ci-pass`
-依然会覆盖 `.env`，两种部署方式互不干扰。
+优先级：**真实环境变量 > `.env` > 内置默认口令**。
 
-登录页会直接显示**当前生效的账号名**和**口令来自哪里**（`.env` / 环境变量 /
-启动时随机生成），不用再翻启动日志猜。
-
-> **没有内置默认口令。** `.env` 里不写口令时，每次启动随机生成并打印在启动日志里；
-> 登录页也会提示这一点。
+> ### 默认口令：`admin` / `Pinpoint@2026`
+>
+> 不配置任何环境变量时，控制台使用内置默认口令，开箱即可登录
+> （登录页需要额外填写一道数学题验证码）。
+>
+> **默认口令是公开的（写在代码里），只适合本机 / 内网可信环境。**
+> 任何对外可达的部署必须先改掉，两种改法：
+> 1. **运行时**：控制台「右上角账户 → 账户设置」改密码（重启后失效）；
+> 2. **永久**：在 `.env` 写 `P2S_CONSOLE_PASSWORD=你的强口令` 后重启。
+>
+> 启动日志会打印醒目告警提醒这件事。
 
 ### 试一下（内置演示数据）
 
@@ -305,7 +313,7 @@ jianwei-pinpoint/
 │   │   │   └── report.py          #   JSON / Markdown / HTML 报告
 │   │   ├── console/               # Web 控制台（FastAPI + 16 个页面）
 │   │   └── agent/                 # 主机侧只读 Agent
-│   ├── tests/                     # 68 个用例文件
+│   ├── tests/                     # 72 个用例文件
 │   ├── scripts/                   # 门禁与工具脚本
 │   └── docs/                      # 部署 / 检测 / 架构 / 平台
 ├── docs/                          # 基准集、设计文档、截图
@@ -320,7 +328,7 @@ jianwei-pinpoint/
 
 | 门禁 | 覆盖什么 |
 |---|---|
-| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（68 个用例文件） |
+| **单元与契约测试** | 含版本判定口径一致性、API 契约、Agent 脚本双平台语法；用例文件数与本行声明一致（72 个用例文件） |
 | **载荷字面量守护** | 源码与文档中不得出现完整 PHP 载荷 —— 否则工具自身会被客户杀毒拦截 |
 | **文档数字漂移** | 用例文件数、版本号、规则条数、版本徽章必须与代码一致 |
 | **响应式门禁** | 6 个视口 × 16 个页面 + 登录页；查横向溢出、内容裁切、矮视口下弹窗按钮可达性 |

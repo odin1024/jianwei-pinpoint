@@ -108,19 +108,55 @@ def test_sh_token_roundtrip(token):
     assert r.stdout == token
 
 
-def test_no_hardcoded_default_password(monkeypatch):
-    """未配置口令时必须随机生成，绝不能回落到固定字符串。"""
+def test_default_password_policy(monkeypatch):
+    """默认口令策略（1.8.3 有意变更）。
+
+    历史：本项目曾因"硬编码兜底 admin@123"被记为安全问题，修法是
+    "未配置时随机生成"。但随机口令只在启动日志出现一次，在 Docker /
+    systemd 等看不到前台输出的场景里用户几乎无法自助登录。
+
+    1.8.3 按产品要求改为**固定默认口令**（开箱即可登录）。这是一次有意的
+    权衡，用登录验证码 + 失败限流来抵消"默认口令公开"的风险。
+
+    因此这条测试断言的是**新的约定**：
+      · 有默认口令，且满足最低强度（≥8 位、含字母与数字）；
+      · 不能是 admin / password / 123456 这类极弱值；
+      · 环境变量必须能覆盖它。
+    """
     monkeypatch.delenv("P2S_CONSOLE_PASSWORD", raising=False)
     monkeypatch.delenv("P2S_ADMIN_PASSWORD", raising=False)
     import p2s.console.deps as deps
 
     importlib.reload(deps)
     try:
-        assert deps.ADMIN_PASSWORD not in ("admin@123", "admin", "password", "")
-        assert len(deps.ADMIN_PASSWORD) >= 12
-        assert deps.ADMIN_PASSWORD == deps.CONSOLE_PASSWORD
+        pw = deps.ADMIN_PASSWORD
+        # 有默认值（不再随机）
+        assert pw, "应当有固定默认口令"
+        assert pw == deps.CONSOLE_PASSWORD
+        # 但必须够强：长度 + 字母数字混合
+        assert len(pw) >= 8, f"默认口令太短：{len(pw)}"
+        assert any(c.isalpha() for c in pw) and any(c.isdigit() for c in pw)
+        # 不能是常见弱口令
+        for weak in ("admin", "password", "123456", "admin@123", "12345678", "pinpoint"):
+            assert pw.lower() != weak.lower(), f"默认口令太弱：{pw}"
     finally:
-        # 还原成测试环境口令，避免污染后续用例
+        # 环境变量覆盖必须生效
+        monkeypatch.setenv("P2S_CONSOLE_PASSWORD", "test-pass")
+        importlib.reload(deps)
+        assert deps.CONSOLE_PASSWORD == "test-pass"
+
+
+def test_default_password_can_be_overridden(monkeypatch):
+    """显式配置必须覆盖默认口令。"""
+    monkeypatch.setenv("P2S_CONSOLE_PASSWORD", "MyOwnPass123")
+    monkeypatch.delenv("P2S_ADMIN_PASSWORD", raising=False)
+    import p2s.console.deps as deps
+
+    importlib.reload(deps)
+    try:
+        assert deps.CONSOLE_PASSWORD == "MyOwnPass123"
+        assert deps.ADMIN_PASSWORD == "MyOwnPass123"
+    finally:
         monkeypatch.setenv("P2S_CONSOLE_PASSWORD", "test-pass")
         importlib.reload(deps)
 

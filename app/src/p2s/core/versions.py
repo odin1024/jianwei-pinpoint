@@ -40,6 +40,26 @@ class Status:
     UNKNOWN = "unknown"
 
 
+#: 状态 → 客户可读中文。**报告/界面一律用它**，不要把内部英文枚举直接暴露给客户
+#: （曾经 HTML 报告的「版本判定」列直接印 `vulnerable` / `patched`，
+#:  交付物里出现内部枚举名，读者不知道那是什么意思）。
+STATUS_LABELS = {
+    Status.PATCHED: "已修复",
+    Status.VULNERABLE: "受影响",
+    Status.EOL_UNPATCHABLE: "已停止维护（无修复）",
+    Status.EOL_BACKPORT_AVAILABLE: "已停止维护（可回移）",
+    Status.DEV: "开发版（不可判定）",
+    Status.UNKNOWN: "无法判定",
+}
+
+
+def status_label(status: str | None) -> str:
+    """把状态枚举翻成中文；未知值原样返回（不吞信息），空值返回 "-"。"""
+    if not status:
+        return "-"
+    return STATUS_LABELS.get(status, str(status))
+
+
 #: 需要处置的全部状态 —— **唯一来源**。
 #: 历史问题：``hostcheck.enumerate_php_installs`` 只判 ``== "vulnerable"``，
 #: 而容器路径与 Agent 路径用的是完整集合，于是同一台装 EOL PHP 的机器，

@@ -17,6 +17,9 @@ os.environ["P2S_DATA_DIR"] = tempfile.mkdtemp(prefix="p2s-test-")
 os.environ["P2S_CONSOLE_PASSWORD"] = "test-pass"
 os.environ["P2S_ADMIN_PASSWORD"] = "test-pass"
 os.environ["P2S_AGENT_TOKEN"] = "test-agent-token"
+# 测试里跳过验证码（生产千万别设）—— 否则每个登录测试都要先 GET captcha、
+# 解题再带 id 提交，门打击面太大。_captcha_verify 读这个变量即可 bypass。
+os.environ["P2S_CAPTCHA_DISABLED"] = "1"
 
 
 @pytest.fixture(scope="session")

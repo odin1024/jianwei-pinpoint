@@ -13,6 +13,7 @@ from __future__ import annotations
 import pathlib
 
 from .. import __version__
+from ..core.brand import APP_TAGLINE
 from .ui_css import STYLESHEET
 from .ui_pages import PAGES
 
@@ -37,22 +38,19 @@ DASHBOARD_HTML = DASHBOARD_HTML.replace("/*__P2S_PAGES__*/", PAGES)
 # 侧栏底部要显示版本号 —— dashboard.html 也有这个占位符，别忘了替换
 DASHBOARD_HTML = DASHBOARD_HTML.replace("__P2S_VERSION__", __version__)
 LOGIN_HTML = LOGIN_HTML.replace("__P2S_VERSION__", __version__)
+# 副标题统一取 core.brand.APP_TAGLINE（单一来源）：
+# 之前控制台写「PHP2Shell暴露面评估系统」、报告写「PHP 暴露面评估」，
+# 两处不一致，客户拿到的报告像另一个产品。
+DASHBOARD_HTML = DASHBOARD_HTML.replace("__P2S_TAGLINE__", APP_TAGLINE)
+LOGIN_HTML = LOGIN_HTML.replace("__P2S_TAGLINE__", APP_TAGLINE)
 
 
 def render_login(user: str = "admin", password_hint: str = "") -> str:
-    """渲染登录页 —— 把**实际生效**的账号名与口令来源提示带进去。
+    """渲染登录页。
 
-    之前登录页写死 "admin" 与一句"请通过环境变量修改"，但用户真正遇到
-    的是"登不上去"：口令是启动时随机生成的，只在启动日志里出现过一次。
-    现在页面直接说明口令从哪来（.env / 环境变量 / 随机），用户不用去猜。
-
-    `password_hint` 只描述**来源**，绝不回显口令本身。
+    `password_hint` 曾经用来在页面底部显示"口令来源"（.env / 环境变量 /
+    启动日志随机生成）。在 1.8.3 中为简化登录页视觉、并引入验证码，移除了
+    这段提示；保留该参数只为向后兼容调用处（忽略值）。
     """
-    hints = {
-        "env": "口令来自环境变量 P2S_ADMIN_PASSWORD / P2S_CONSOLE_PASSWORD",
-        "dotenv": "口令来自项目根的 .env（P2S_CONSOLE_PASSWORD）",
-        "random": "本次启动随机生成，查看启动日志 [p2s] 口令 一行",
-    }
-    html = LOGIN_HTML.replace("__P2S_USER__", user or "admin")
-    html = html.replace("__P2S_PW_HINT__", hints.get(password_hint, hints["random"]))
-    return html
+    del password_hint  # 现在不再使用
+    return LOGIN_HTML.replace("__P2S_USER__", user or "admin")

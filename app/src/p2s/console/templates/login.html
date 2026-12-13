@@ -108,10 +108,27 @@
   button:active{transform:translateY(.5px)}
   .err{color:#b42318;font-size:var(--fs-s);min-height:17px;margin-top:11px;line-height:1.5}
   .err:empty{margin-top:0}
-  .foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--border);
-    color:var(--text-3);font-size:var(--fs-xs);line-height:1.72}
-  .foot code{font-family:ui-monospace,Consolas,monospace;font-size:var(--fs-2xs);
-    background:#f1f4f8;border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--text-2)}
+
+  /* 验证码：题目（灰底盒子）+ 答案输入 + 刷新按钮同一行 */
+  .cap-field{margin-bottom:18px}
+  .cap-row{display:flex;gap:8px;align-items:stretch}
+  .cap-q{flex:0 0 108px;display:flex;align-items:center;justify-content:center;
+    font:600 var(--fs-m)/1 ui-monospace,Consolas,"Menlo",monospace;
+    color:var(--text);background:#f1f4f8;border:1px solid #d5dbe3;
+    border-radius:8px;letter-spacing:.5px;user-select:none;
+    /* 极淡斜线背景，弱化"直接 OCR 复制"（主要靠一次性 id，不靠视觉混淆） */
+    background-image:repeating-linear-gradient(135deg,transparent 0,transparent 8px,
+      rgba(29,78,216,.06) 8px,rgba(29,78,216,.06) 9px)}
+  .cap-q.loading{color:var(--text-3)}
+  .cap-row input{flex:1;min-width:0}
+  .cap-refresh{flex:0 0 42px;width:42px;padding:0;margin:0;background:#fff;color:var(--text-2);
+    border:1px solid #d5dbe3;border-radius:8px;cursor:pointer;
+    box-shadow:none;display:flex;align-items:center;justify-content:center;
+    transition:background .14s,color .14s,border-color .14s}
+  .cap-refresh:hover{background:#f1f4f8;color:var(--accent);border-color:var(--accent)}
+  .cap-refresh:active{transform:none}
+  .cap-refresh svg{transition:transform .5s ease}
+  .cap-refresh.spin svg{transform:rotate(360deg)}
 
   /* 加载态：登录页是自包含的（不引 app.css），必须自己定义 spinner，
      否则"验证中"那个圆圈没有任何样式 —— 不转、不可见。 */
@@ -129,8 +146,11 @@
     label{color:#a9b3c1}
     input{background:#0f141a;border-color:#303a46;color:#e6edf3}
     input:hover{border-color:#3d4855}
-    .foot{border-top-color:#2a313b;color:#7d8794}
-    .foot code{background:#1c232c;border-color:#2a313b;color:#a9b3c1}
+    .cap-q{background:#1c232c;border-color:#303a46;color:#e6edf3;
+      background-image:repeating-linear-gradient(135deg,transparent 0,transparent 8px,
+        rgba(127,176,255,.08) 8px,rgba(127,176,255,.08) 9px)}
+    .cap-refresh{background:#0f141a;border-color:#303a46;color:#a9b3c1}
+    .cap-refresh:hover{background:#1c232c;color:#7fb0ff;border-color:#7fb0ff}
     .brand{background:radial-gradient(1100px 620px at 12% 6%,#16253c 0%,#0a1320 46%,#070d16 100%)}
   }
   @media (max-width:1200px){ .hero h1{font-size:var(--fs-3xl)} .brand-in{max-width:520px} }
@@ -176,7 +196,7 @@
     <circle cx="21" cy="21" r="1.5" fill="#fff" fill-opacity=".38"/>
     <circle cx="16" cy="16" r="6.2" stroke="#fff" stroke-opacity=".45" stroke-width="1.1"/>
     <circle cx="16" cy="16" r="3.1" fill="#fff"/></svg></div>
-    <div><b>见微 Pinpoint</b><span>PHP2Shell暴露面评估系统</span></div>
+    <div><b>见微 Pinpoint</b><span>__P2S_TAGLINE__</span></div>
   </div>
 
   <div class="hero">
@@ -208,45 +228,91 @@
              placeholder="请输入控制台口令">
     </div>
 
+    <div class="field cap-field">
+      <label for="cap">验证码</label>
+      <div class="cap-row">
+        <div class="cap-q" id="cap-q" aria-live="polite">—</div>
+        <input id="cap" name="captcha_answer" type="text" inputmode="numeric" pattern="-?[0-9]+"
+               autocomplete="one-time-code" placeholder="算出结果填这里"
+               autocapitalize="off" spellcheck="false" maxlength="4">
+        <button type="button" id="cap-refresh" class="cap-refresh" title="换一题" aria-label="换一题">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
     <button type="submit" id="btn">进入控制台</button>
     <div class="err" id="err" role="alert" aria-live="polite"></div>
-    <div class="foot">当前账号 <code>__P2S_USER__</code>；__P2S_PW_HINT__。<br>
-      想固定口令：在项目根建 <code>.env</code> 写入
-      <code>P2S_CONSOLE_PASSWORD=你的口令</code>（该文件不会提交到版本库）。</div>
   </form>
 </section>
 
 <script>
 const user=document.getElementById('user'),pwd=document.getElementById('pwd'),
-      err=document.getElementById('err'),btn=document.getElementById('btn');
+      err=document.getElementById('err'),btn=document.getElementById('btn'),
+      cap=document.getElementById('cap'),capQ=document.getElementById('cap-q'),
+      capBtn=document.getElementById('cap-refresh');
 const BTN_TEXT='进入控制台';
+let CAP_ID='';  // 服务器签发的本次验证码 id，提交时要带上
+
+/* 从后端拉一道新题。失败时在题目区显示"加载失败"而不是静默无响应。 */
+async function loadCaptcha(){
+  CAP_ID='';
+  capQ.textContent='加载中…'; capQ.classList.add('loading');
+  capBtn.classList.add('spin');
+  cap.value='';
+  try{
+    const r=await fetch('/api/captcha/new',{cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const d=await r.json();
+    CAP_ID=d.id||''; capQ.textContent=d.question||'—';
+    capQ.classList.remove('loading');
+  }catch(ex){
+    capQ.textContent='加载失败';
+    err.textContent='无法获取验证码：'+(ex.message||ex);
+  }finally{
+    setTimeout(()=>capBtn.classList.remove('spin'),500);
+  }
+}
+capBtn.onclick=loadCaptcha;
+loadCaptcha();
+
 document.getElementById('f').onsubmit=async e=>{
   e.preventDefault();
   err.textContent='';
-  // 空口令直接给明确提示，别让用户白等一次 401
   if(!pwd.value){ err.textContent='请输入口令'; pwd.focus(); return; }
+  if(!cap.value){ err.textContent='请填写验证码'; cap.focus(); return; }
+  if(!CAP_ID){ err.textContent='验证码未加载，请点击刷新'; return; }
   btn.disabled=true; btn.innerHTML='<span class="spinner"></span>验证中';
   try{
     const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({username:user.value.trim(),password:pwd.value})});
+      body:JSON.stringify({
+        username:user.value.trim(), password:pwd.value,
+        captcha_id:CAP_ID, captcha_answer:cap.value.trim()
+      })});
     if(r.ok){location.href='/';return}
     let d={};
     try{ d=await r.json() }catch(_){}
-    // 429 = 触发了登录限流（连续错误太多），提示要等，不要让用户反复试
     if(r.status===429){
       err.textContent=d.detail||'尝试过于频繁，请稍后再试';
     }else if(r.status===401){
       err.textContent=d.detail||'用户名或口令错误';
+    }else if(r.status===400){
+      err.textContent=d.detail||'请求参数无效';
     }else{
       err.textContent=d.detail||('登录失败（HTTP '+r.status+'）');
     }
+    // 任何失败都要换一道新验证码 —— 后端是一次性消费，旧的 id 已失效
+    loadCaptcha();
   }catch(ex){
     err.textContent='无法连接控制台，请确认服务已启动';
+    loadCaptcha();
   }finally{
-    // 无论成功失败都要恢复按钮 —— 之前 catch 分支没恢复，卡在"验证中"无法重试
     btn.disabled=false; btn.innerHTML=BTN_TEXT;
   }
-  (pwd.value?pwd:user).select(); pwd.focus();
+  (pwd.value?cap:user).focus();
 };
 </script>
 </body></html>
