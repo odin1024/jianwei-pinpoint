@@ -34,7 +34,7 @@ from pathlib import Path
 import websocket
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _console_auth import credentials_json  # noqa: E402
+from _console_auth import login_js  # noqa: E402
 from _toolpath import chrome as _chrome  # noqa: E402
 from _toolpath import user_data_dir as _udd  # noqa: E402
 
@@ -278,11 +278,7 @@ def main() -> int:
         )
         c.send("Page.navigate", url=BASE + "/login")
         time.sleep(1.5)
-        c.ev(
-            """(async()=>{await fetch('/api/login',{method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json())
-        )
+        c.ev(login_js(BASE))
         time.sleep(3.5)
 
         # ---------- 各页面 × 各视口 ----------

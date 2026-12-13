@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _console_auth import credentials  # noqa: E402
+from _console_auth import login_payload  # noqa: E402
 
 BASE = "http://127.0.0.1:18080"
 
@@ -72,7 +72,7 @@ def fetch(path: str = "/") -> str:
     op.open(
         urllib.request.Request(
             BASE + "/api/login",
-            data=json.dumps(credentials()).encode(),
+            data=json.dumps(login_payload(BASE)).encode(),
             headers={"Content-Type": "application/json"},
             method="POST",
         )

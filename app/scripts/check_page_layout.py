@@ -20,7 +20,7 @@ from pathlib import Path
 import websocket
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _console_auth import credentials_json  # noqa: E402
+from _console_auth import login_js, login_payload  # noqa: E402
 from _toolpath import chrome as _chrome  # noqa: E402
 from _toolpath import user_data_dir as _udd
 
@@ -254,7 +254,7 @@ def _http(method: str, path: str, body: dict | None = None) -> tuple[int, str]:
 
 
 def _login() -> None:
-    _http("POST", "/api/login", json.loads(credentials_json()))
+    _http("POST", "/api/login", login_payload(BASE))
 
 
 def _existing_hosts() -> set[str]:
@@ -299,12 +299,7 @@ def main() -> int:
         c.call("Runtime.enable")
         c.call("Page.navigate", url=BASE)
         time.sleep(3)
-        c.ev(
-            f"""fetch('{BASE}/api/login',{{method:'POST',
-             headers:{{'Content-Type':'application/json'}},
-             body:JSON.stringify({credentials_json()})}}).then(r=>r.status)""",
-            True,
-        )
+        c.ev(login_js(BASE), True)
         c.call("Page.navigate", url=BASE)
         time.sleep(3)
 

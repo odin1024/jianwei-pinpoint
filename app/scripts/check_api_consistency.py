@@ -20,7 +20,7 @@ BASE = "http://127.0.0.1:18080"
 CONSOLE = pathlib.Path(__file__).resolve().parent.parent / "src" / "p2s" / "console"
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _console_auth import credentials  # noqa: E402
+from _console_auth import login_payload  # noqa: E402
 
 
 def frontend_calls() -> set[str]:
@@ -42,7 +42,7 @@ def backend_paths() -> set[str]:
         op.open(
             u.Request(
                 f"{BASE}/api/login",
-                data=json.dumps(credentials()).encode(),
+                data=json.dumps(login_payload(BASE)).encode(),
                 headers={"Content-Type": "application/json"},
                 method="POST",
             ),

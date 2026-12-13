@@ -62,11 +62,32 @@ def main() -> int:
         check(r.status_code == 200 and "见微" in r.text, "登录页可访问", str(r.status_code))
 
         # 3) 错误口令
-        r = c.post("/api/login", json={"password": "definitely-wrong"})
+        #    登录页启用一次性验证码后，必须先取题解题；否则服务端先判验证码，
+        #    返回 400 而不是 401，验收用例会误报"口令拒绝逻辑坏了"。
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from _console_auth import fetch_captcha
+
+        cap = fetch_captcha(base)
+        r = c.post(
+            "/api/login",
+            json={
+                "password": "definitely-wrong",
+                "captcha_id": cap["id"],
+                "captcha_answer": cap["answer"],
+            },
+        )
         check(r.status_code == 401, "错误口令被拒绝", str(r.status_code))
 
         # 4) 正确口令
-        r = c.post("/api/login", json={"password": args.password})
+        cap = fetch_captcha(base)  # 验证码一次性，必须换新题
+        r = c.post(
+            "/api/login",
+            json={
+                "password": args.password,
+                "captcha_id": cap["id"],
+                "captcha_answer": cap["answer"],
+            },
+        )
         check(r.status_code == 200, "正确口令登录成功", str(r.status_code))
         if r.status_code != 200:
             return report()

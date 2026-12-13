@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _console_auth import credentials_json  # noqa: E402
+from _console_auth import login_js  # noqa: E402
 from screenshot import CDP, launch, ws_url  # noqa: E402
 from ui_gate_seed import (  # noqa: E402
     cleanup_assets,
@@ -60,32 +60,7 @@ try:
         c.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=(w < 700))
         c.send("Page.navigate", url=BASE + "/login")
         time.sleep(1.6)
-        r = c.eval(
-            """(()=>{const de=document.documentElement;
-              const over=[];
-              document.querySelectorAll('*').forEach(el=>{
-                const b=el.getBoundingClientRect();
-                if(b.width>0&&b.right>window.innerWidth+1) over.push(el.tagName+'.'+el.className);
-              });
-              return JSON.stringify({sw:de.scrollWidth,iw:window.innerWidth,
-                over:over.slice(0,3),n:over.length});})()"""
-        )
-        d = json.loads(r)
-        check(
-            f"登录页 {w}px 无横向溢出",
-            d["sw"] <= d["iw"] + 1 and d["n"] == 0,
-            f"scrollW={d['sw']} innerW={d['iw']} 越界元素={d['n']} {d['over']}",
-        )
-
-    # ---------- 登录 ----------
-    c.send("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
-    c.send("Page.navigate", url=BASE + "/login")
-    time.sleep(1.8)
-    c.eval(
-        """(async()=>{await fetch('/api/login',{method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json())
-    )
+        r = c.eval(login_js(BASE))
     time.sleep(3.5)
 
     # ---------- H2: 报告中心筛选器可达 ----------

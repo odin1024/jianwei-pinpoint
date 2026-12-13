@@ -77,7 +77,10 @@ def http(method: str, path: str, body: dict | None = None) -> tuple[int, str]:
 
 def login() -> bool:
     """登录并保持会话。返回是否成功。"""
-    code, body = http("POST", "/api/login", json.loads(credentials_json()))
+    # 登录页启用验证码：先取题解题再提交
+    from _console_auth import login_payload
+
+    code, body = http("POST", "/api/login", login_payload(BASE))
     if code != 200:
         print(f"  [WARN] 门禁登录失败 HTTP {code}: {body[:120]}")
         return False

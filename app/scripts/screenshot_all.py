@@ -14,7 +14,7 @@ from pathlib import Path
 import websocket
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _console_auth import credentials_json  # noqa: E402
+from _console_auth import login_js  # noqa: E402
 from _toolpath import chrome as _chrome  # noqa: E402
 from _toolpath import user_data_dir as _udd
 
@@ -110,11 +110,7 @@ def main() -> int:
         c = CDP(ws_url())
         c.send("Page.navigate", url=BASE + "/login")
         time.sleep(2.5)
-        c.eval(
-            """(async()=>{await fetch('/api/login',{method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({__CRED__})});location.href='/'})()""".replace("{__CRED__}", credentials_json())
-        )
+        c.eval(login_js(BASE))
         time.sleep(3.5)
         if theme == "dark":
             c.eval("document.documentElement.dataset.theme='dark';'ok'")
